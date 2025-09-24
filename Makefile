@@ -42,7 +42,8 @@ USER_ENTRYPOINT			= 0x50000000
 # -----------------------------------------------------------------------
 
 SRC_USER	= test.S
-ELF_USER	= $(patsubst %.S, %, $(SRC_USER))
+ELF_USER	= husihan
+# ELF_USER	= $(patsubst %.S, %, $(SRC_USER))
 
 # -----------------------------------------------------------------------
 # Top-level Rules
