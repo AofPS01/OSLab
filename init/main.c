@@ -79,11 +79,30 @@ int main(void)
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
 
-    // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
+    // int ch;
+    // ch = bios_getchar();
+    // bios_putchar((ch == -1) ? 'c' : 'n');
+    // ^ The answer is 'c', means bios_getchar is non-blocking.
+    int ch;
     while (1)
     {
-        asm volatile("wfi");
+        ch = bios_getchar();
+        if (ch == -1) continue;
+        else {
+            bios_putchar(ch);
+            bios_putchar('\n');
+            bios_putchar('\r');
+        };
+        // bios_getchar is non-blocking (get value -1 when no input immediately),
+        // so it will use lots of resources of cpu,
+        // but to release Echo Loop more simply, write it like this temporarily.(QAQ, TwT)
     }
+
+    // // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
+    // while (1)
+    // {
+    //     asm volatile("wfi");
+    // }
 
     return 0;
 }

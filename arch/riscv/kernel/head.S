@@ -15,10 +15,19 @@ ENTRY(_start)
   csrw CSR_SIP, zero
 
   /* TODO: [p1-task2] clear BSS for flat non-ELF images */
+  la  a0, __bss_start
+  la  a1, _end
 
+bss_loop:
+  bge a0, a1, bss_done
+  sd  zero, 0(a0) // 8 bytes because of riscv64
+  addi a0, a0, 8
+  j bss_loop
 
   /* TODO: [p1-task2] setup C environment */
-
+bss_done:
+  li  sp, KERNEL_STACK
+  call main
 
 loop:
   wfi
