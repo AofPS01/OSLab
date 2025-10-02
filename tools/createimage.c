@@ -127,9 +127,19 @@ static void create_image(int nfiles, char *files[])
          *  occupies the same number of sectors
          * 2. [p1-task4] only padding bootblock is allowed!
          */
-        if (strcmp(*files, "bootblock") == 0) {
-            write_padding(img, &phyaddr, SECTOR_SIZE);
+        // if (strcmp(*files, "bootblock") == 0) {
+        //     write_padding(img, &phyaddr, SECTOR_SIZE);
+        // }
+
+        // --- p1-task3 Implementation ---
+        int aligned_phyaddr = NBYTES2SEC(phyaddr) * SECTOR_SIZE; 
+
+        // Apply padding for bootblock, kernel ("main"), and all app programs (fidx >= 2)
+        // to ensure they occupy an integer number of sectors.
+        if (strcmp(*files, "bootblock") == 0 || strcmp(*files, "main") == 0 || fidx >= 2) {
+            write_padding(img, &phyaddr, aligned_phyaddr);
         }
+        // --- End of p1-task3 Implementation ---
 
         fclose(fp);
         files++;
@@ -214,7 +224,26 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
                            short tasknum, FILE * img)
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
-    // NOTE: os size, infomation about app-info sector(s) ...
+    // NOTE: os size, information about app-info sector(s) ...
+    // --- p1-task3 Implementation ---
+
+    // 1. Calculate OS (Kernel) size in sectors
+    // nbytes_kernel is the byte count of the kernel.
+    // The bootloader needs to know how many sectors to load for the kernel.
+    int nsectors_kernel = NBYTES2SEC(nbytes_kernel);
+    short os_size = (short) nsectors_kernel; // short is 16-bit
+    
+    // 2. Write OS Size (kernel sectors) to OS_SIZE_LOC (0x1fc)
+    fseek(img, OS_SIZE_LOC, SEEK_SET);
+    fwrite(&os_size, sizeof(short), 1, img); // Write 2 bytes (short)
+
+    // 3. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
+    fseek(img, BOOT_LOADER_SIG_OFFSET, SEEK_SET);
+    fputc(BOOT_LOADER_SIG_1, img); // Write 0x55
+    fputc(BOOT_LOADER_SIG_2, img); // Write 0xaa
+    
+    printf("os_size: %d sectors\n", os_size);
+    // --- End of p1-task3 Implementation ---
 }
 
 /* print an error message and exit */
