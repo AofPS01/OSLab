@@ -73,30 +73,82 @@ int main(void)
         }
     }
 
+    bios_putstr("\ec");
     bios_putstr("Hello OS!\n\r");
     bios_putstr(buf);
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
+    int ch;
+    char cmd_buf[128];
+    int cmd_pos = 0;
+    while (1)
+    {
+        ch = bios_getchar();
+        if (ch == -1) {
+            continue;
+        }
+        else if (ch >= '0' && ch <= '9') {
+            // bios_putstr("branch yes\n\r"); // For debug
+            uint64_t entry = load_task_img(ch - '0');
+            if (entry != 0) {
+                // Jump to the entry point of the user program
+                void (*user_prog)() = (void (*)())entry;
+                // bios_putstr("make entry yes\n\r"); // For debug
+                user_prog();
+                bios_putstr("\ec");
+                bios_putstr("Hello OS!\n\r");
+            } else {
+                bios_putchar(ch);
+                bios_putstr(" is an invalid task ID!\n\r");
+            }
+        }
+        else if (ch == 'c') {   // clear screen
+            bios_putstr("\ec");
+        }
+        else if (ch == '/') {   // echo
+            while (ch = bios_getchar(), ch != '\n' && ch != '\r') {
+                if (ch == -1) continue;
+                else if (ch == 27) {
+                    cmd_pos = 0;
+                    bios_putstr("\n\r^[Escape] Cancelled\n\r");
+                    break;
+                }
+                else if (ch == 8) { // Backspace
+                    if (cmd_pos > 0) {
+                        cmd_pos--;
+                        bios_putstr("\b \b");
+                    }
+                    else bios_putstr("\a");
+                }
+                else if (ch >= 32 && ch <= 126) { // Printable characters
+                    if (cmd_pos < sizeof(cmd_buf) - 1) {
+                        cmd_buf[cmd_pos++] = (char)ch;
+                        bios_putchar(ch);
+                    }
+                }
+            }
+        }
+    }
 
     // int ch;
     // ch = bios_getchar();
     // bios_putchar((ch == -1) ? 'c' : 'n');
     // ^ The answer is 'c', means bios_getchar is non-blocking.
-    int ch;
-    while (1)
-    {
-        ch = bios_getchar();
-        if (ch == -1) continue;
-        else {
-            bios_putchar(ch);
-            bios_putchar('\n');
-            bios_putchar('\r');
-        };
-        // bios_getchar is non-blocking (get value -1 when no input immediately),
-        // so it will use lots of resources of cpu,
-        // but to release Echo Loop more simply, write it like this temporarily.(QAQ, TwT)
-    }
+    // int ch;
+    // while (1)
+    // {
+    //     ch = bios_getchar();
+    //     if (ch == -1) continue;
+    //     else {
+    //         bios_putchar(ch);
+    //         bios_putchar('\n');
+    //         bios_putchar('\r');
+    //     };
+    //     // bios_getchar is non-blocking (get value -1 when no input immediately),
+    //     // so it will use lots of resources of cpu,
+    //     // but to release Echo Loop more simply, write it like this temporarily.(QAQ, TwT)
+    // }
 
     // // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
     // while (1)

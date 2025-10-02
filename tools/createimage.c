@@ -14,6 +14,9 @@
 #define OS_SIZE_LOC (BOOT_LOADER_SIG_OFFSET - 2)
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
+// Add New Defines: by p1-task3
+#define FIXED_TASK_SECTORS 15   // from guide book -- e.g. set to occupy 15 sectors
+#define FIXED_TASK_SIZE (FIXED_TASK_SECTORS * SECTOR_SIZE) // 15 * 512 bytes
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
@@ -131,15 +134,28 @@ static void create_image(int nfiles, char *files[])
         //     write_padding(img, &phyaddr, SECTOR_SIZE);
         // }
 
-        // --- p1-task3 Implementation ---
-        int aligned_phyaddr = NBYTES2SEC(phyaddr) * SECTOR_SIZE; 
+        int new_phyaddr = 0;
 
-        // Apply padding for bootblock, kernel ("main"), and all app programs (fidx >= 2)
-        // to ensure they occupy an integer number of sectors.
-        if (strcmp(*files, "bootblock") == 0 || strcmp(*files, "main") == 0 || fidx >= 2) {
-            write_padding(img, &phyaddr, aligned_phyaddr);
+        if (strcmp(*files, "bootblock") == 0) {
+            // Bootblock must be 1 sector
+            new_phyaddr = SECTOR_SIZE; 
         }
-        // --- End of p1-task3 Implementation ---
+        else if (strcmp(*files, "main") == 0) {
+            // Kernel occupies FIXED_TASK_SECTORS sectors
+            new_phyaddr = SECTOR_SIZE + FIXED_TASK_SIZE;    // bootblock + kernel
+        }
+        else if (taskidx >= 0) { 
+            // User tasks
+            new_phyaddr = SECTOR_SIZE + fidx * FIXED_TASK_SIZE;
+            // bootblock + kernel + (taskidx * FIXED_TASK_SIZE)
+        }
+        else {
+            new_phyaddr = phyaddr; 
+        }
+
+        if (new_phyaddr > phyaddr) {
+            write_padding(img, &phyaddr, new_phyaddr);
+        }
 
         fclose(fp);
         files++;
@@ -230,19 +246,25 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     // 1. Calculate OS (Kernel) size in sectors
     // nbytes_kernel is the byte count of the kernel.
     // The bootloader needs to know how many sectors to load for the kernel.
-    int nsectors_kernel = NBYTES2SEC(nbytes_kernel);
-    short os_size = (short) nsectors_kernel; // short is 16-bit
+    // // int nsectors_kernel = NBYTES2SEC(nbytes_kernel);
+    // // short os_size = (short) nsectors_kernel; // short is 16-bit
+    short os_size = FIXED_TASK_SECTORS; // Kernel occupies FIXED_TASK_SECTORS sectors
     
     // 2. Write OS Size (kernel sectors) to OS_SIZE_LOC (0x1fc)
     fseek(img, OS_SIZE_LOC, SEEK_SET);
     fwrite(&os_size, sizeof(short), 1, img); // Write 2 bytes (short)
 
-    // 3. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
+    // 3. Write tasknum to OS_SIZE_LOC - 2 (0x1fa)
+    fseek(img, OS_SIZE_LOC - 2, SEEK_SET);
+    fwrite(&tasknum, sizeof(short), 1, img); // Write 2 bytes
+
+    // 4. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
     fseek(img, BOOT_LOADER_SIG_OFFSET, SEEK_SET);
     fputc(BOOT_LOADER_SIG_1, img); // Write 0x55
     fputc(BOOT_LOADER_SIG_2, img); // Write 0xaa
     
     printf("os_size: %d sectors\n", os_size);
+    printf("tasknum: %d\n", tasknum);
     // --- End of p1-task3 Implementation ---
 }
 
