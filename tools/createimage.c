@@ -14,16 +14,21 @@
 #define OS_SIZE_LOC (BOOT_LOADER_SIG_OFFSET - 2)
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
-// Add New Defines: by p1-task3
-#define FIXED_TASK_SECTORS 15   // from guide book -- e.g. set to occupy 15 sectors
-#define FIXED_TASK_SIZE (FIXED_TASK_SECTORS * SECTOR_SIZE) // 15 * 512 bytes
+// define in p1-task4
+#define TASK_NAME_MAXLEN 16
+#define TASK_NUM_LOC (OS_SIZE_LOC - 4)
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
 /* TODO: [p1-task4] design your own task_info_t */
 typedef struct {
-
-} task_info_t;
+    // short sector_order; // start from 0(bootblock), 1-x(kernerl) ... = store_addr / SECTOR_SIZE
+    // short bytes_offset; // = store_addr % SECTOR_SIZE
+    int store_addr; // physical address to load the task (4 bytes)
+    int task_size;  // max is 2GB, 4 bytes
+    uint64_t entry; // entry point of the task (8 bytes)
+    char task_name[TASK_NAME_MAXLEN];
+} task_info_t;  // occupies 32 bytes
 
 #define TASK_MAXNUM 16
 static task_info_t taskinfo[TASK_MAXNUM];
@@ -44,8 +49,8 @@ static uint32_t get_filesz(Elf64_Phdr phdr);
 static uint32_t get_memsz(Elf64_Phdr phdr);
 static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr);
 static void write_padding(FILE *img, int *phyaddr, int new_phyaddr);
-static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
-                           short tasknum, FILE *img);
+static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo,
+                           int tasknum, FILE *img);
 
 int main(int argc, char **argv)
 {
@@ -106,6 +111,15 @@ static void create_image(int nfiles, char *files[])
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
 
+        /* prepare task info to write */
+        if (taskidx >= 0 && taskidx < TASK_MAXNUM) {
+            taskinfo[taskidx].store_addr = phyaddr;
+            taskinfo[taskidx].task_size = 0; // to be updated when writing segments
+            taskinfo[taskidx].entry = get_entrypoint(ehdr);
+            strncpy(taskinfo[taskidx].task_name, *files, TASK_NAME_MAXLEN - 1);
+            taskinfo[taskidx].task_name[TASK_NAME_MAXLEN - 1] = '\0';
+        }
+
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
 
@@ -121,6 +135,10 @@ static void create_image(int nfiles, char *files[])
             if (strcmp(*files, "main") == 0) {
                 nbytes_kernel += get_filesz(phdr);
             }
+            /* update task size */
+            else if (taskidx >= 0 && taskidx < TASK_MAXNUM) {
+                taskinfo[taskidx].task_size += get_filesz(phdr);
+            }
         }
 
         /* write padding bytes */
@@ -130,37 +148,13 @@ static void create_image(int nfiles, char *files[])
          *  occupies the same number of sectors
          * 2. [p1-task4] only padding bootblock is allowed!
          */
-        // if (strcmp(*files, "bootblock") == 0) {
-        //     write_padding(img, &phyaddr, SECTOR_SIZE);
-        // }
-
-        int new_phyaddr = 0;
-
         if (strcmp(*files, "bootblock") == 0) {
-            // Bootblock must be 1 sector
-            new_phyaddr = SECTOR_SIZE; 
+            write_padding(img, &phyaddr, SECTOR_SIZE);
         }
-        else if (strcmp(*files, "main") == 0) {
-            // Kernel occupies FIXED_TASK_SECTORS sectors
-            new_phyaddr = SECTOR_SIZE + FIXED_TASK_SIZE;    // bootblock + kernel
-        }
-        else if (taskidx >= 0) { 
-            // User tasks
-            new_phyaddr = SECTOR_SIZE + fidx * FIXED_TASK_SIZE;
-            // bootblock + kernel + (taskidx * FIXED_TASK_SIZE)
-        }
-        else {
-            new_phyaddr = phyaddr; 
-        }
-
-        if (new_phyaddr > phyaddr) {
-            write_padding(img, &phyaddr, new_phyaddr);
-        }
-
         fclose(fp);
         files++;
     }
-    write_img_info(nbytes_kernel, taskinfo, tasknum, img);
+    write_img_info(phyaddr, nbytes_kernel, taskinfo, tasknum, img);
 
     fclose(img);
 }
@@ -236,36 +230,41 @@ static void write_padding(FILE *img, int *phyaddr, int new_phyaddr)
     }
 }
 
-static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
-                           short tasknum, FILE * img)
+static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo,
+                           int tasknum, FILE * img)
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, information about app-info sector(s) ...
-    // --- p1-task3 Implementation ---
 
     // 1. Calculate OS (Kernel) size in sectors
     // nbytes_kernel is the byte count of the kernel.
     // The bootloader needs to know how many sectors to load for the kernel.
-    // // int nsectors_kernel = NBYTES2SEC(nbytes_kernel);
-    // // short os_size = (short) nsectors_kernel; // short is 16-bit
-    short os_size = FIXED_TASK_SECTORS; // Kernel occupies FIXED_TASK_SECTORS sectors
+    int nsectors_kernel = NBYTES2SEC(nbytes_kernel);
+    short os_size = (short) nsectors_kernel; // short is 16-bit
     
     // 2. Write OS Size (kernel sectors) to OS_SIZE_LOC (0x1fc)
     fseek(img, OS_SIZE_LOC, SEEK_SET);
     fwrite(&os_size, sizeof(short), 1, img); // Write 2 bytes (short)
 
-    // 3. Write tasknum to OS_SIZE_LOC - 2 (0x1fa)
-    fseek(img, OS_SIZE_LOC - 2, SEEK_SET);
-    fwrite(&tasknum, sizeof(short), 1, img); // Write 2 bytes
+    // 3. Write Tasknum to TASK_NUM_LOC (0x1f8)
+    fseek(img, TASK_NUM_LOC, SEEK_SET);
+    fwrite(&tasknum, sizeof(int), 1, img); // Write 4 bytes
 
-    // 4. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
+    // 4. Write Task Info starting from TASK_NUM_LOC - 4 (0x1f4)
+    fseek(img, TASK_NUM_LOC - 4, SEEK_SET);
+    fwrite(&phyaddr, sizeof(int), 1, img); // Write 4 bytes
+
+    // 5. store task info array
+    fseek(img, phyaddr, SEEK_SET);
+    fwrite(taskinfo, sizeof(task_info_t), tasknum, img); // Write tasknum * 32 bytes
+
+    // 6. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
     fseek(img, BOOT_LOADER_SIG_OFFSET, SEEK_SET);
     fputc(BOOT_LOADER_SIG_1, img); // Write 0x55
     fputc(BOOT_LOADER_SIG_2, img); // Write 0xaa
     
-    printf("os_size: %d sectors\n", os_size);
-    printf("tasknum: %d\n", tasknum);
-    // --- End of p1-task3 Implementation ---
+    printf("os_size: %u bytes, %hu sectors\n", (int)nbytes_kernel, os_size);
+    printf("tasknum: %hu\n", tasknum);
 }
 
 /* print an error message and exit */

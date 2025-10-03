@@ -138,16 +138,16 @@ minicom:
 # -----------------------------------------------------------------------
 
 $(ELF_BOOT): $(SRC_BOOT) riscv.lds
-	$(CC) $(BOOT_CFLAGS) -o $@ $(SRC_BOOT) -e main
+	$(CC) $(BOOT_CFLAGS) -o $@ $(SRC_BOOT) -e main -O2
 
 $(ELF_MAIN): $(SRC_MAIN) riscv.lds
-	$(CC) $(KERNEL_CFLAGS) -o $@ $(SRC_MAIN)
+	$(CC) $(KERNEL_CFLAGS) -o $@ $(SRC_MAIN) -O2
 
 $(OBJ_CRT0): $(SRC_CRT0)
-	$(CC) $(USER_CFLAGS) -I$(DIR_ARCH)/include -c $< -o $@
+	$(CC) $(USER_CFLAGS) -I$(DIR_ARCH)/include -c $< -o $@ -O2
 
 $(DIR_BUILD)/%: $(DIR_TEST_PROJ)/%.c $(OBJ_CRT0) riscv.lds
-	$(CC) $(USER_CFLAGS) -o $@ $(OBJ_CRT0) $< -Wl,--defsym=TEXT_START=$(USER_ENTRYPOINT) -T riscv.lds
+	$(CC) $(USER_CFLAGS) -o $@ $(OBJ_CRT0) $< -Wl,--defsym=TEXT_START=$(USER_ENTRYPOINT) -T riscv.lds -O2
 	$(eval USER_ENTRYPOINT := $(shell python3 -c "print(hex(int('$(USER_ENTRYPOINT)', 16) + int('0x10000', 16)))"))
 
 elf: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
@@ -159,7 +159,7 @@ elf: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 # -----------------------------------------------------------------------
 
 $(ELF_CREATEIMAGE): $(SRC_CREATEIMAGE)
-	$(HOST_CC) $(SRC_CREATEIMAGE) -o $@ -ggdb -Wall
+	$(HOST_CC) $(SRC_CREATEIMAGE) -o $@ -ggdb -Wall -O2
 
 image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
