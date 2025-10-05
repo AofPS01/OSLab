@@ -271,7 +271,7 @@ static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo
             int ch;
             while (batch_size-- > 0) {
                 ch = fgetc(batch_fp);
-                putchar(ch ? ch : ' '); // Print character or space for null
+                putchar((ch >= 32 && ch <= 126) ? ch : ' '); // Print character or space for null
                 fputc(ch, img);
                 phyaddr++;
             }

@@ -13,8 +13,7 @@ int  inputd();          // int decimal input
 int  inputdn();         // int decimal input with no echo
 int  inputc();          // char input
 int  inputcn();         // char input with no echo
-int  inputs(char *str); // string input
-int  inputsmax(char *str, int maxlen); // string input with max length
+void inputsmax(char *str, int maxlen); // string input with max length, safe version
 
 void outputc(char ch);  // char output
 void outputd(int num);  // int decimal output

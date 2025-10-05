@@ -29,7 +29,7 @@ uint64_t load_task_img(char *taskname)
     for (taskidx = 0; taskidx < TASK_MAXNUM; ++taskidx) {
         if (strcmp(tasks[taskidx].task_name, taskname) == 0) {
             src = (uint8_t *)loadfptr(tasks[taskidx].store_addr, tasks[taskidx].task_size, APPMEMADDR);
-            dst = (uint8_t *)(USERSPACE_BASE + taskidx * APPSIZE);
+            dst = (uint8_t *)((uintptr_t)(USERSPACE_BASE + taskidx * APPSIZE));
             memcpy(dst, src, tasks[taskidx].task_size);
             return tasks[taskidx].entry;
         }

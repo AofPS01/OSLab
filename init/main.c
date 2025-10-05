@@ -35,11 +35,11 @@ static void init_jmptab(void)
 {
     volatile long (*(*jmptab))() = (volatile long (*(*))())KERNEL_JMPTAB_BASE;
 
-    jmptab[CONSOLE_PUTSTR]  = (long (*)())port_write;
-    jmptab[CONSOLE_PUTCHAR] = (long (*)())port_write_ch;
-    jmptab[CONSOLE_GETCHAR] = (long (*)())port_read_ch;
-    jmptab[SD_READ]         = (long (*)())sd_read;
-    jmptab[SD_WRITE]        = (long (*)())sd_write;
+    jmptab[CONSOLE_PUTSTR]  = (volatile long (*)())port_write;
+    jmptab[CONSOLE_PUTCHAR] = (volatile long (*)())port_write_ch;
+    jmptab[CONSOLE_GETCHAR] = (volatile long (*)())port_read_ch;
+    jmptab[SD_READ]         = (volatile long (*)())sd_read;
+    jmptab[SD_WRITE]        = (volatile long (*)())sd_write;
 }
 
 static void init_task_info(int taskinfo_store_addr, int tasknum)
@@ -52,14 +52,14 @@ static void init_task_info(int taskinfo_store_addr, int tasknum)
     bytes_offset = taskinfo_store_addr % SECTOR_SIZE;
     // here we read task info array and batch file into memory, which is convenient for batch writeback.
     bios_sd_read(MEM_ENTRY, end_sector - start_sector + 1, start_sector);
-    memcpy((uint8_t *)tasks, (uint8_t *)(MEM_ENTRY + bytes_offset), tasknum * sizeof(task_info_t));
+    memcpy((uint8_t *)tasks, (uint8_t *)((uintptr_t)(MEM_ENTRY + bytes_offset)), tasknum * sizeof(task_info_t));
 }
 
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */
 /************************************************************/
 
-int main(volatile int taskinfo_store_addr, int tasknum)
+int main(int taskinfo_store_addr, int tasknum)
 {
     // Check whether .bss section is set to zero
     int check = bss_check();
@@ -241,16 +241,9 @@ int main(volatile int taskinfo_store_addr, int tasknum)
                     int len = 0;
                     for (int i = 1; i <= batch_num; ++i) {
                         printd("Task %d: ", i);
-                        len = inputsmax(ptr, TASK_NAME_MAXLEN);
-                        if (len == 1){
-                            println("Input cancelled!");
-                            println("Stopping writeback and keeping previous tasks typed into batch file.");
-                            batch_num = i - 1;
-                            ((char *)batch_entry)[0] = (char)batch_num;
-                            break;
-                        }
+                        inputsmax(ptr, TASK_NAME_MAXLEN);
                         len = strlen(ptr);
-                        if (len <= 0 || len >= TASK_NAME_MAXLEN) {
+                        if (len <= 0) {
                             println("Input again!");
                             i--;
                             continue;

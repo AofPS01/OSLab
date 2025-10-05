@@ -89,7 +89,7 @@ int inputd()    // int decimal input
     return num * flag;
 }
 
-int inputs(char *strbuf) // string input
+void inputsmax(char *strbuf, int maxlen) // string input
 {
     int pos = 0;
     int ch;
@@ -104,49 +104,6 @@ int inputs(char *strbuf) // string input
         else if (ch == 27) {   // Escape
             strbuf[0] = '\0';
             bios_putstr("\n\r^[Escape] Cancelled\n\r");
-            return 1;
-            break;
-        }
-        else if (ch == 127 || ch == 8) { // Backspace
-            if (pos > 0) {
-                pos--;
-                bios_putstr("\b \b");
-            }
-            else bios_putstr("\a"); // actually it doesn't bell
-        }
-        else if (ch >= 32 && ch <= 126) { // Printable characters
-            if (pos < sizeof(strbuf) - 1) {
-                strbuf[pos++] = (char)ch;
-                bios_putchar(ch);
-            }
-            else {
-                bios_putstr("\n\rString buffer full!\n\r");
-                bios_putstr(strbuf);
-            }
-        }
-        else {
-            bios_putstr("\a"); // actually it doesn't bell
-        }
-    }
-    return 0;
-}
-
-int inputsmax(char *strbuf, int maxlen) // string input
-{
-    int pos = 0;
-    int ch;
-    while (1) {
-        ch = bios_getchar();
-        if (ch == -1) continue;
-        else if (ch == '\n' || ch == '\r') {
-            strbuf[pos] = '\0';
-            bios_putstr("\n\r");
-            break;
-        }
-        else if (ch == 27) {   // Escape
-            strbuf[0] = '\0';
-            bios_putstr("\n\r^[Escape] Cancelled\n\r");
-            return 1;
             break;
         }
         else if (ch == 127 || ch == 8) { // Backspace
@@ -170,7 +127,6 @@ int inputsmax(char *strbuf, int maxlen) // string input
             bios_putstr("\a"); // actually it doesn't bell
         }
     }
-    return 0;
 }
 
 void outputc(char ch) // char output
@@ -240,7 +196,7 @@ inline void println(char *str){
 
 char *anl(char *str){    // may have buffer overflow
     int len = 0;
-    char *cpstr = (volatile char *)KERNEL_BUF_ADDR;
+    volatile char *cpstr = (volatile char *)KERNEL_BUF_ADDR;
     while (len < KERNEL_BUF_SIZE && str[len] != '\0') {
         cpstr[len] = str[len];
         len++;
@@ -249,7 +205,7 @@ char *anl(char *str){    // may have buffer overflow
     cpstr[len++] = '\n';
     cpstr[len++] = '\r';
     cpstr[len] = '\0';
-    return cpstr;
+    return (char *)cpstr;
 }
 
 inline void itoa(char *buf, int num){
