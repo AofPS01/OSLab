@@ -39,6 +39,7 @@ static void init_jmptab(void)
     jmptab[CONSOLE_PUTCHAR] = (long (*)())port_write_ch;
     jmptab[CONSOLE_GETCHAR] = (long (*)())port_read_ch;
     jmptab[SD_READ]         = (long (*)())sd_read;
+    jmptab[SD_WRITE]        = (long (*)())sd_write;
 }
 
 static void init_task_info(int taskinfo_store_addr, int tasknum)
@@ -58,7 +59,7 @@ static void init_task_info(int taskinfo_store_addr, int tasknum)
 /* Do not touch this comment. Reserved for future projects. */
 /************************************************************/
 
-int main(int taskinfo_store_addr, int tasknum)
+int main(volatile int taskinfo_store_addr, int tasknum)
 {
     // Check whether .bss section is set to zero
     int check = bss_check();
@@ -85,33 +86,31 @@ int main(int taskinfo_store_addr, int tasknum)
         }
     }
 
-    bios_putstr("\ec");
+    // bios_putstr("\ec");
     bios_putstr("Hello OS!\n\r");
     bios_putstr(buf);
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
     int ch;
-    // char console_buf[256] = "> \0";
-    // int console_pos = 0;
     char cmd_buf[128] = "\0";
     int cmd_pos = 0;
     uint64_t entry = 0;
     uint64_t batch_entry = MEM_ENTRY + bytes_offset + tasknum * sizeof(task_info_t);
-    int batch_num = (int)((char *)batch_entry)[0];
+    int batch_num = (int)(((char *)batch_entry)[0]);
     uint64_t batch_name_start = batch_entry + 1;
     while (1)
     {
         print("> ");
-        ch = inputcn();
+        ch = inputc();
+        newline();
         switch (ch) {
-            case 'h': newline(); help(); break; // help
-            case 'c': clr(); break; // clear screen
+            case 'h': help(); break;    // help
+            case 'c': clr(); break;     // clear screen
             case 'v': printd(anl("Hello OS!\n\rVersion: %d"), version); break; // show version
-            case '\n': case '\r': newline(); break;
+            case '\n': case '\r': break;    // newline(); break;
             case 'p': println(cmd_buf); break;  // print command buffer
             case 'l': // list tasks
-                newline();
                 println("-- Task List --");
                 println("0. .batch");
                 for (int i = 0; i < TASK_MAXNUM; ++i) {
@@ -128,6 +127,7 @@ int main(int taskinfo_store_addr, int tasknum)
                     // Jump to the entry point of the user program
                     void (*user_prog)() = (void (*)())entry;
                     user_prog();
+                    newline();
                 }
                 else {
                     prints("%s is an invalid task name!\n\r", cmd_buf);
@@ -163,96 +163,107 @@ int main(int taskinfo_store_addr, int tasknum)
                 cmd_pos = 0;
                 break;
             case 'b': // start batch engine
-                println("-- Batch Engine Started --");
+                println("------ Batch Engine Started ------");
                 char *ptr;
                 batch("version");
                 batch("help");
-            while (1){
-                print("batch> ");
-                ch = inputc();
-                if (batch_entry == 0 || ch == 27 || ch == 'q') break;   // Escape or 'q' to quit
-                switch (ch) {
-                    case 'h': batch("help"); break; // help
-                    case 'v': batch("version"); break; // show version
-                    case '\n': case '\r': newline(); break;
-                    case 'l': // list all tasks
-                        println("-- Task List --");
-                        println("0. .batch");
-                        for (int i = 0; i < TASK_MAXNUM; ++i) {
-                            if (tasks[i].task_name[0] != '\0') {
-                                printd("%d. ", i + 1);
-                                println(tasks[i].task_name);
-                            }
+                println("----------------------------------");
+            while (1) {
+            print("batch> ");
+            ch = inputc();
+            newline();
+            if (batch_entry == 0 || ch == 27 || ch == 'q') break;   // Escape or 'q' to quit
+            switch (ch) {
+                case 'h': batch("help"); break; // help
+                case 'v': batch("version"); break; // show version
+                case 'c': clr(); break;     // clear screen
+                case '\n': case '\r': break;// newline(); break;
+                case 'l': // list all tasks
+                    println("-- Task List --");
+                    println("0. .batch");
+                    for (int i = 0; i < TASK_MAXNUM; ++i) {
+                        if (tasks[i].task_name[0] != '\0') {
+                            printd("%d. ", i + 1);
+                            println(tasks[i].task_name);
                         }
-                        println("---------------");
-                        break;
-                    case 'p': // list tasks in batch
-                        println("-- Batch Task List --");
-                        ptr = (char *)batch_name_start;
-                        println("Batch file name: .batch");
-                        printd("Total %d tasks in batch file:\n\r", batch_num);
-                        for (int i = 1; i <= batch_num; ++i) {
-                            printd("%d. ", i);
-                            println(ptr);
-                            while (*ptr++ != '\0'); // move to next task name
+                    }
+                    println("---------------");
+                    break;
+                case 'p': // list tasks in batch
+                    println("-- Batch Task List --");
+                    ptr = (char *)batch_name_start;
+                    println("Batch file name: .batch");
+                    printd("Total %d tasks in batch file:\n\r", batch_num);
+                    for (int i = 1; i <= batch_num; ++i) {
+                        printd("%d. ", i);
+                        println(ptr);
+                        while (*ptr++ != '\0'); // move to next task name
+                    }
+                    println("---------------------");
+                    break;
+                case 'r': // run tasks in batch
+                    ptr = (char *)batch_name_start;
+                    println("-- Start Running Batch Tasks --");
+                    for (int i = 1; i <= batch_num; ++i) {
+                        entry = load_task_img(ptr);
+                        if (entry != 0) {
+                            prints("*Running task %s...\n\r\n\r", ptr);
+                            void (*user_prog)() = (void (*)())entry;
+                            user_prog();
+                            prints("\n\r*Task %s finished.\n\r", ptr);
+                            printd("*Processed %d", i);
+                            printd("/%d tasks in batch file.\n\r", batch_num);
                         }
-                        println("---------------------");
-                        break;
-                    case 'r': // run tasks in batch
-                        ptr = (char *)batch_name_start;
-                        println("-- Start Running Batch Tasks --");
-                        for (int i = 1; i <= batch_num; ++i) {
-                            entry = load_task_img(ptr);
-                            if (entry != 0) {
-                                prints("*Running task %s...\n\r", ptr);
-                                void (*user_prog)() = (void (*)())entry;
-                                user_prog();
-                                prints("*Task %s finished.\n\r", ptr);
-                                printd("*Processed %d", i);
-                                printd("/%d tasks in batch file.\n\r", batch_num);
-                            }
-                            else {
-                                prints("*%s is an invalid task name!\n\r", ptr);
-                            }
-                            println("------------------------------");
-                            while (*ptr++ != '\0'); // move to next task name
+                        else {
+                            prints("*%s is an invalid task name!\n\r", ptr);
                         }
-                        printd("All %d tasks in batch file executed.\n\r", batch_num);
+                        println("------------------------------");
+                        while (*ptr++ != '\0'); // move to next task name
+                    }
+                    printd("All %d tasks in batch file executed.\n\r", batch_num);
+                    break;
+                case 'w': // write back batch file to disk
+                    printd("Input your batch tasks number (max %d): ", BATCH_TASK_MAXNUM);
+                    batch_num = inputd();
+                    if (batch_num == 0) {
+                        print("No task in batch file now.\n\r");
+                        ((char *)batch_entry)[0] = 0;
                         break;
-                    case 'w': // write back batch file to disk
-                        printd("Input your batch tasks number (max %d): ", BATCH_TASK_MAXNUM);
-                        batch_num = inputd();
-                        if (batch_num == 0) {
-                            print("No task in batch file now.\n\r");
-                            ((char *)batch_entry)[0] = 0;
+                    }
+                    else if (batch_num < 0 || batch_num > BATCH_TASK_MAXNUM) {
+                        printd("Invalid number! It should be between 0 and %d.\n\r", BATCH_TASK_MAXNUM);
+                        batch_num = 0;
+                        break;
+                    }
+                    ((char *)batch_entry)[0] = (char)batch_num; // store batch task number
+                    printd("Input your batch tasks name, each name ends with Enter (max %d chars each):\n\r", TASK_NAME_MAXLEN - 1);
+                    ptr = (char *)batch_name_start;
+                    int len = 0;
+                    for (int i = 1; i <= batch_num; ++i) {
+                        printd("Task %d: ", i);
+                        len = inputsmax(ptr, TASK_NAME_MAXLEN);
+                        if (len == 1){
+                            println("Input cancelled!");
+                            println("Stopping writeback and keeping previous tasks typed into batch file.");
+                            batch_num = i - 1;
+                            ((char *)batch_entry)[0] = (char)batch_num;
                             break;
                         }
-                        else if (batch_num < 0 || batch_num > BATCH_TASK_MAXNUM) {
-                            printd("Invalid number! It should be between 0 and %d.\n\r", BATCH_TASK_MAXNUM);
-                            batch_num = 0;
-                            break;
+                        len = strlen(ptr);
+                        if (len <= 0 || len >= TASK_NAME_MAXLEN) {
+                            println("Input again!");
+                            i--;
+                            continue;
                         }
-                        printd("Input your batch tasks name, each name ends with Enter (max %d chars each):\n\r", TASK_NAME_MAXLEN - 1);
-                        ptr = (char *)batch_name_start;
-                        int len = 0;
-                        for (int i = 1; i <= batch_num; ++i) {
-                            printd("Task %d: ", i);
-                            inputs(ptr);
-                            len = strlen(ptr);
-                            if (len >= TASK_NAME_MAXLEN || len <= 0) {
-                                println("Input again!");
-                                i--;
-                                continue;
-                            }
-                            ptr += (len + 1); // move to next task name
-                        }
-                        bios_sd_write(MEM_ENTRY, end_sector - start_sector + 1, start_sector);
-                        printd("Batch file is written back to image at sector %d. \n\r", start_sector);
-                        printd("Occupied %d sectors, ", end_sector - start_sector + 1);
-                        printd("%d bytes.\n\r", (int)(ptr - (char *)batch_entry));
-                        break;
-                    default: continue;
-                }
+                        ptr += (len + 1); // move to next task name
+                    }
+                    bios_sd_write(MEM_ENTRY, end_sector - start_sector + 1, start_sector);
+                    printd("Batch file is written back to image at sector %d. \n\r", start_sector);
+                    printd("Occupied %d sectors, ", end_sector - start_sector + 1);
+                    printd("%d bytes.\n\r", (int)(ptr - (char *)batch_entry));
+                    break;
+                default: continue;
+            }
             }
                 break;
             default: continue;

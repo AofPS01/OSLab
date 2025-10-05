@@ -89,7 +89,7 @@ int inputd()    // int decimal input
     return num * flag;
 }
 
-void inputs(char *strbuf) // string input
+int inputs(char *strbuf) // string input
 {
     int pos = 0;
     int ch;
@@ -104,6 +104,7 @@ void inputs(char *strbuf) // string input
         else if (ch == 27) {   // Escape
             strbuf[0] = '\0';
             bios_putstr("\n\r^[Escape] Cancelled\n\r");
+            return 1;
             break;
         }
         else if (ch == 127 || ch == 8) { // Backspace
@@ -127,6 +128,49 @@ void inputs(char *strbuf) // string input
             bios_putstr("\a"); // actually it doesn't bell
         }
     }
+    return 0;
+}
+
+int inputsmax(char *strbuf, int maxlen) // string input
+{
+    int pos = 0;
+    int ch;
+    while (1) {
+        ch = bios_getchar();
+        if (ch == -1) continue;
+        else if (ch == '\n' || ch == '\r') {
+            strbuf[pos] = '\0';
+            bios_putstr("\n\r");
+            break;
+        }
+        else if (ch == 27) {   // Escape
+            strbuf[0] = '\0';
+            bios_putstr("\n\r^[Escape] Cancelled\n\r");
+            return 1;
+            break;
+        }
+        else if (ch == 127 || ch == 8) { // Backspace
+            if (pos > 0) {
+                pos--;
+                bios_putstr("\b \b");
+            }
+            else bios_putstr("\a"); // actually it doesn't bell
+        }
+        else if (ch >= 32 && ch <= 126) { // Printable characters
+            if (pos < maxlen - 1) {
+                strbuf[pos++] = (char)ch;
+                bios_putchar(ch);
+            }
+            else {
+                bios_putstr("\n\rString buffer full!\n\r");
+                bios_putstr(strbuf);
+            }
+        }
+        else {
+            bios_putstr("\a"); // actually it doesn't bell
+        }
+    }
+    return 0;
 }
 
 void outputc(char ch) // char output
@@ -332,7 +376,7 @@ inline void help(){
     bios_putstr("/: echo and store command(temporarily)\n\r");
 }
 
-void batch(char *op){
+void batch(char *op){       // for design & code use purpose only
     if (strcmp(op, "help") == 0) {
         bios_putstr("Batch Engine Commands:\n\r");
         bios_putstr("h: help\n\r");
@@ -340,15 +384,12 @@ void batch(char *op){
         bios_putstr("l: list all tasks\n\r");
         bios_putstr("p: only list tasks in batch\n\r");
         bios_putstr("r: run tasks in batch\n\r");
-        bios_putstr("w: write back batch file to disk\n\r");
+        bios_putstr("w: write back batch file to disk(once start, CAN NOT restore batch file)\n\r");
         bios_putstr("q or ESC: quit batch engine\n\r");
         bios_putstr("Note: You can run tasks stored in .batch file by \'.\' command in normal mode.\n\r");
         bios_putstr("ATTENTION!!!\n\rThe batch engine does not support complex commands or arguments now.\n\r");
     }
     else if (strcmp(op, "version") == 0) {
         bios_putstr("Batch Engine Version: 0.1\n\r");
-    }
-    else {
-        bios_putstr("Unknown command! Type 'h' or 'help' for help.\n\r");
     }
 }
