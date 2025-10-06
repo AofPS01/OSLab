@@ -17,6 +17,7 @@
 // define in p1-task4
 #define TASK_NAME_MAXLEN 16
 #define TASK_NUM_LOC (OS_SIZE_LOC - 4)
+#define BATCH_TASK_MAXNUM 32
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
@@ -29,6 +30,15 @@ typedef struct {
     uint64_t entry; // entry point of the task (8 bytes)
     char task_name[TASK_NAME_MAXLEN];
 } task_info_t;  // occupies 32 bytes
+
+typedef struct {
+    char batchname[TASK_NAME_MAXLEN];
+} batch_name_t; // each task name occupies 16 bytes
+
+typedef struct {
+    int count;
+    batch_name_t tasks[BATCH_TASK_MAXNUM];
+} batch_file_t;
 
 #define TASK_MAXNUM 16
 static task_info_t taskinfo[TASK_MAXNUM];
@@ -49,7 +59,7 @@ static uint32_t get_filesz(Elf64_Phdr phdr);
 static uint32_t get_memsz(Elf64_Phdr phdr);
 static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr);
 static void write_padding(FILE *img, int *phyaddr, int new_phyaddr);
-static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo,
+static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinfo,
                            int tasknum, FILE *img);
 
 int main(int argc, char **argv)
@@ -154,7 +164,8 @@ static void create_image(int nfiles, char *files[])
         fclose(fp);
         files++;
     }
-    write_img_info(phyaddr, nbytes_kernel, taskinfo, tasknum, img);
+    // write_padding(img, &phyaddr, NBYTES2SEC(phyaddr) * SECTOR_SIZE);
+    write_img_info(&phyaddr, nbytes_kernel, taskinfo, tasknum, img);
 
     fclose(img);
 }
@@ -208,7 +219,7 @@ static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr)
         /* write the segment itself */
         /* NOTE: expansion of .bss should be done by kernel or runtime env! */
         if (options.extended == 1) {
-            printf("\t\twriting 0x%04lx bytes\n", phdr.p_filesz);
+            printf("\t\twriting 0x%04lx bytes@0x%04x-0x%04lx\n", phdr.p_filesz, *phyaddr, *phyaddr + phdr.p_filesz - 1);
         }
         fseek(fp, phdr.p_offset, SEEK_SET);
         while (phdr.p_filesz-- > 0) {
@@ -221,16 +232,17 @@ static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr)
 static void write_padding(FILE *img, int *phyaddr, int new_phyaddr)
 {
     if (options.extended == 1 && *phyaddr < new_phyaddr) {
+        printf("\t\tNow phyaddr is 0x%04x.\n", *phyaddr);
         printf("\t\twrite 0x%04x bytes for padding\n", new_phyaddr - *phyaddr);
     }
-
+    fseek(img, *phyaddr, SEEK_SET);
     while (*phyaddr < new_phyaddr) {
         fputc(0, img);
         (*phyaddr)++;
     }
 }
 
-static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo,
+static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinfo,
                            int tasknum, FILE * img)
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
@@ -252,14 +264,14 @@ static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo
 
     // 4. Write Task Info Starting from TASK_NUM_LOC - 4 (0x1f4)
     fseek(img, TASK_NUM_LOC - 4, SEEK_SET);
-    fwrite(&phyaddr, sizeof(int), 1, img); // Write 4 bytes
+    fwrite(phyaddr, sizeof(int), 1, img); // Write 4 bytes
 
     // 5. Write Task Info Array
-    fseek(img, phyaddr, SEEK_SET);
+    fseek(img, *phyaddr, SEEK_SET);
     fwrite(taskinfo, sizeof(task_info_t), tasknum, img); // Write tasknum * 32 bytes
 
     // 6. Write Batch File After Task Info Array, occupies most BATCH_TASK_MAXNUM * TASK_NAME_MAXLEN bytes, here is 512 bytes
-    phyaddr += tasknum * sizeof(task_info_t);
+    *phyaddr += tasknum * sizeof(task_info_t);
     const char *batch_filename = ".batch";
     FILE *batch_fp = fopen(batch_filename, "r");
     if (batch_fp != NULL) {
@@ -273,7 +285,7 @@ static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo
                 ch = fgetc(batch_fp);
                 putchar((ch >= 32 && ch <= 126) ? ch : ' '); // Print character or space for null
                 fputc(ch, img);
-                phyaddr++;
+                (*phyaddr)++;
             }
         }
         putchar('\n');
@@ -291,6 +303,7 @@ static void write_img_info(int phyaddr, int nbytes_kernel, task_info_t *taskinfo
     
     printf("os_size: %u bytes, %hu sectors\n", (int)nbytes_kernel, os_size);
     printf("tasknum: %hu\n", tasknum);
+    printf("Image creation completed, total size: %d bytes\n", *phyaddr);
 }
 
 /* print an error message and exit */

@@ -251,55 +251,59 @@ inline void atoi(char *buf, int *num){
     *num *= flag;
 }
 
-inline void itoab(char *buf, int num, int base){
+inline void itoab(char *buf, int num, int base) {
     if (base < 2 || base > 36) {
-        buf[0] = '\0'; // invalid base
+        buf[0] = '\0'; // Invalid base
         return;
     }
-    if (num == 0) {
-        buf[0] = '0';
-        buf[1] = '\0';
-        return;
-    }
-    int flag = 1;
+    
+    char *ptr = buf;
+    int is_negative = 0;
+    unsigned int temp_num;
+
     if (num < 0) {
-        flag = -1;
-        num = -num;
+        // 关键：安全处理 INT_MIN，将其转换为无符号数
+        if (num == 0x80000000) // C++11 (INT_MIN)
+            temp_num = (unsigned int)(-(num + 1)) + 1;
+        else temp_num = (unsigned int)(-num);
+        is_negative = 1;
     }
-    int rev = 0, n = 0;
-    while (num > 0) {
-        rev = rev * base + num % base;
-        num /= base;
-        n++;
+    else temp_num = (unsigned int)num;
+
+    if (temp_num == 0) {
+        *ptr++ = '0';
+        *ptr = '\0';
+        return;
     }
-    if (flag == -1) {
-        buf[0] = '-';
-        buf++;
-        n++;
+    while (temp_num > 0) {
+        int digit = temp_num % base;
+        if (digit < 10) *ptr++ = digit + '0';
+        else *ptr++ = digit - 10 + 'A';
+        temp_num /= base;
     }
-    if (base == 16) { // add "0x" prefix for hexadecimal
-        buf[0] = '0';
-        buf[1] = 'x';
-        buf += 2;
-        n += 2;
+
+    if (is_negative) *ptr++ = '-';
+    if (base == 16) {
+        *ptr++ = 'x';
+        *ptr++ = '0';
     }
-    else if (base == 8) { // add "0" prefix for octal
-        buf[0] = '0';
-        buf++;
-        n++;
+    else if (base == 8) {
+        *ptr++ = '0';
     }
-    else if (base == 2) { // add "0b" prefix for binary
-        buf[0] = '0';
-        buf[1] = 'b';
-        buf += 2;
-        n += 2;
+    else if (base == 2) {
+        *ptr++ = 'b';
+        *ptr++ = '0';
     }
-    buf[n] = '\0';
-    while (n-- > 0) {
-        int digit = rev % base;
-        if (digit < 10) buf[n] = digit + '0';
-        else buf[n] = digit - 10 + 'A'; // use uppercase letters for bases > 10
-        rev /= base;
+
+    *ptr = '\0';
+
+    char *start = buf;
+    char *end = ptr - 1;
+
+    while (start < end) {
+        char temp = *start;
+        *start++ = *end;
+        *end-- = temp;
     }
 }
 
@@ -348,4 +352,9 @@ void batch(char *op){       // for design & code use purpose only
     else if (strcmp(op, "version") == 0) {
         bios_putstr("Batch Engine Version: 0.1\n\r");
     }
+}
+
+void mainpadding(int length){
+    bios_putstr("here is padding:");
+    bios_putstr("................................................................."); // 9752x, 9760o
 }

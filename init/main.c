@@ -47,11 +47,11 @@ static void init_task_info(int taskinfo_store_addr, int tasknum)
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
     start_sector = taskinfo_store_addr / SECTOR_SIZE;
-    end_sector = (taskinfo_store_addr + tasknum * sizeof(task_info_t)
-                + BATCH_TASK_MAXNUM * TASK_NAME_MAXLEN - 1) / SECTOR_SIZE;
     bytes_offset = taskinfo_store_addr % SECTOR_SIZE;
+    int end_addr = taskinfo_store_addr + tasknum * sizeof(task_info_t) + BATCH_TASK_MAXNUM * TASK_NAME_MAXLEN;
+    end_sector = ((end_addr) / SECTOR_SIZE) + ((end_addr) % SECTOR_SIZE != 0);
     // here we read task info array and batch file into memory, which is convenient for batch writeback.
-    bios_sd_read(MEM_ENTRY, end_sector - start_sector + 1, start_sector);
+    bios_sd_read(MEM_ENTRY, end_sector - start_sector, start_sector);
     memcpy((uint8_t *)tasks, (uint8_t *)((uintptr_t)(MEM_ENTRY + bytes_offset)), tasknum * sizeof(task_info_t));
 }
 

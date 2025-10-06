@@ -35,5 +35,6 @@ void alarm();       // bell
 void help();        // help
 
 void batch(char *op);   // help for batch engine
+void mainpadding(int length);
 
 #endif//__SELF_H__

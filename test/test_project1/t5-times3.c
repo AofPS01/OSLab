@@ -2,7 +2,7 @@
 
 int main(void)
 {
-    int *num = (volatile int *)PIPE_ADDR;
+    volatile int *num = (volatile int *)PIPE_ADDR;
     *num *= 3;
     bios_putstr("Stored successfully!\n\r");
     bios_putstr("The number stored is: ");

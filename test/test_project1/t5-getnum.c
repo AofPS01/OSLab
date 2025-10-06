@@ -2,7 +2,7 @@
 
 int main(void)
 {
-    int *num = (volatile int *)PIPE_ADDR;
+    volatile int *num = (volatile int *)PIPE_ADDR;
     bios_putstr("Input a decimal number: ");
     *num = p1t5inputd();
     bios_putstr("Stored successfully!\n\r");
