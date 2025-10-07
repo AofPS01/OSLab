@@ -99,6 +99,8 @@ ELF_USER    = $(patsubst %.c, %, $(foreach file, $(SRC_USER), $(DIR_BUILD)/$(not
 
 SRC_CREATEIMAGE = ./tools/createimage.c
 ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
+BATCHFILENAME   = .batch
+CP_BATCHFILE    = $(DIR_BUILD)/$(BATCHFILENAME)
 
 # -----------------------------------------------------------------------
 # Top-level Rules
@@ -161,7 +163,10 @@ elf: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 $(ELF_CREATEIMAGE): $(SRC_CREATEIMAGE)
 	$(HOST_CC) $(SRC_CREATEIMAGE) -o $@ -ggdb -Wall -O2
 
-image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
-	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F) .batch, $(^F))
+$(CP_BATCHFILE): $(BATCHFILENAME)
+	cp $< $@
+
+image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER) $(CP_BATCHFILE)
+	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
 
 .PHONY: image

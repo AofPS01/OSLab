@@ -354,7 +354,16 @@ void batch(char *op){       // for design & code use purpose only
     }
 }
 
-void mainpadding(int length){
-    bios_putstr("here is padding:");
-    bios_putstr("................................................................."); // 9752x, 9760o
+int get_batch_num(char *name){
+    if (name == NULL) return -1;
+    while ((*name) >= 32 && (*name) <= 126) name++;
+    return (*name == 255) ? 0 : (int)(*name) + 1;
+}
+void get_batch_name(char *ret, char *name){
+    int i = 0;
+    while (i < BATCH_TASK_NAME_MAXLEN - 1 && name[i] >= 32 && name[i] <= 126) {
+        ret[i] = name[i];
+        i++;
+    }
+    ret[i] = '\0';
 }

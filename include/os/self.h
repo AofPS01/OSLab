@@ -3,11 +3,18 @@
 
 #include <os/kernel.h>
 
+#define BOOT_ADDR 0x50200000 // boot block load address
 #define KERNEL_BUF_ADDR 0x52180000
 #define KERNEL_BUF_SIZE 0x10000 // 64KB for kernel buffer, only right for 1 terminal now
 #define PIPE_ADDR 0x52190000    // 0x52190000 - 0x521a0000, 64KB for pipe
 #define PIPE_SIZE 0x10000       // 64KB for pipe
-#define BATCH_TASK_MAXNUM 16    // max number of tasks in batch file
+#define GENERAL_SIZE 0x10000    // 64KB for general use, each gap
+#define BATCH_TASK_MAXNUM 32    // max number of tasks in batch file
+#define BATCH_TASK_NAME_MAXLEN 16
+
+typedef struct {
+    char batchname[BATCH_TASK_NAME_MAXLEN];   // batchname[15] = batch tasks num
+} batch_name_t; // each task name occupies 16 bytes
 
 int  inputd();          // int decimal input
 int  inputdn();         // int decimal input with no echo
@@ -35,6 +42,7 @@ void alarm();       // bell
 void help();        // help
 
 void batch(char *op);   // help for batch engine
-void mainpadding(int length);
+int get_batch_num(char *name);
+void get_batch_name(char *ret, char *name);
 
 #endif//__SELF_H__
