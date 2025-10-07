@@ -99,6 +99,8 @@ ELF_USER    = $(patsubst %.c, %, $(foreach file, $(SRC_USER), $(DIR_BUILD)/$(not
 
 SRC_CREATEIMAGE = ./tools/createimage.c
 ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
+SRC_EDITBATCH   = ./tools/editbatch.c
+ELF_EDITBATCH   = $(DIR_BUILD)/$(notdir $(SRC_EDITBATCH:.c=))
 BATCHFILENAME   = .batch
 CP_BATCHFILE    = $(DIR_BUILD)/$(BATCHFILENAME)
 
@@ -170,3 +172,11 @@ image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER) $(CP_BATCHFILE)
 	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
 
 .PHONY: image
+
+$(ELF_EDITBATCH): $(SRC_EDITBATCH)
+	$(HOST_CC) $(SRC_EDITBATCH) -o $@ -ggdb -Wall -O2
+
+batch: $(ELF_EDITBATCH)
+	$(ELF_EDITBATCH)
+
+.PHONY: batch
