@@ -174,7 +174,7 @@ int main(int taskinfo_store_addr, int tasknum)
             case 'b': // start batch engine
             if (file_status & 0x1){
                 if (didntread) bios_sd_read(BATCH_MEM_ENTRY, batch_end_sector - batch_start_sector, batch_start_sector);
-                memcpy((uint8_t *)batches, (uint8_t *)((uintptr_t)(BATCH_MEM_ENTRY + batch_offset)), sizeof(batches));
+                memcpy((uint8_t *)batches, (uint8_t *)((uintptr_t)(batch_mem_store)), sizeof(batches));
                 batch_num = get_batch_num((char *)batches[0].batchname);
             } else {
                 memset(batches, 0xFF, sizeof(batches)); // set all to invalid
@@ -216,7 +216,7 @@ int main(int taskinfo_store_addr, int tasknum)
                     break;
                 case 'r': // run tasks in batch
                     println("-- Start Running Batch Tasks --");
-                    for (int i = 1; i <= batch_num; ++i) {
+                    for (int i = 0; i < batch_num; ++i) {
                         get_batch_name(temp, batches[i].batchname);
                         entry = load_task_img(temp);
                         if (entry != 0) {
@@ -224,7 +224,7 @@ int main(int taskinfo_store_addr, int tasknum)
                             void (*user_prog)() = (void (*)())entry;
                             user_prog();
                             prints("\n\r*Task %s finished.\n\r", temp);
-                            printd("*Processed %d", i);
+                            printd("*Processed %d", i + 1);
                             printd("/%d tasks in batch file.\n\r", batch_num);
                         }
                         else {
