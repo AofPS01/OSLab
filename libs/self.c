@@ -1,7 +1,7 @@
 #include <os/self.h>
 #include <os/string.h>
 
-inline int inputcn()    // char input with no echo
+int inputcn()    // char input with no echo
 {
     int ch = -1;
     while (ch = bios_getchar(), ch == -1);
@@ -16,7 +16,7 @@ int inputc()     // char input
     return ch;
 }
 
-inline int inputdn()   // int decimal input with no echo
+int inputdn()   // int decimal input with no echo
 {
     int ch;
     int flag = 1;
@@ -156,7 +156,7 @@ void outputd(int num) // int decimal output
     }
 }
 
-inline void print(char *str){
+void print(char *str){
     bios_putstr(str);
 }
 void printd(char *str, int num){
@@ -189,7 +189,7 @@ void prints(char *str, char *s){
         len++;
     }
 }
-inline void println(char *str){
+void println(char *str){
     bios_putstr(str);
     bios_putstr("\n\r");
 }
@@ -208,7 +208,7 @@ char *anl(char *str){    // may have buffer overflow
     return (char *)cpstr;
 }
 
-inline void itoa(char *buf, int num){
+void itoa(char *buf, int num){
     if (num == 0) {
         buf[0] = '0';
         buf[1] = '\0';
@@ -237,7 +237,7 @@ inline void itoa(char *buf, int num){
     }
 }
 
-inline void atoi(char *buf, int *num){
+void atoi(char *buf, int *num){
     int i = 0;
     int flag = 1;
     *num = 0;
@@ -251,7 +251,7 @@ inline void atoi(char *buf, int *num){
     *num *= flag;
 }
 
-inline void itoab(char *buf, int num, int base) {
+void itoab(char *buf, int num, int base) {
     if (base < 2 || base > 36) {
         buf[0] = '\0'; // Invalid base
         return;
@@ -307,25 +307,25 @@ inline void itoab(char *buf, int num, int base) {
     }
 }
 
-inline void clr(){
+void clr(){
     bios_putstr("\ec");
 }
 
-inline void newline(){
+void newline(){
     bios_putstr("\n\r");
 }
 
-inline void backspace(){
+void backspace(){
     bios_putstr("\b \b");
     // bios_putstr("\e[1D \e[1D"); // Move cursor left, print space, move cursor left again
     // both methods above work, but the fronter one is more compatible
 }
 
-inline void alarm(){
+void alarm(){
     bios_putstr("\a"); // actually it doesn't bell
 }
 
-inline void help(){
+void help(){
     bios_putstr("h: help\n\r");
     bios_putstr("c: clear screen\n\r");
     bios_putstr("v: show OS version\n\r");

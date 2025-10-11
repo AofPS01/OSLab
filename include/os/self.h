@@ -42,7 +42,7 @@ void alarm();       // bell
 void help();        // help
 
 void batch(char *op);   // help for batch engine
-int get_batch_num(char *name);
+int  get_batch_num(char *name);
 void get_batch_name(char *ret, char *name);
 
 #endif//__SELF_H__
