@@ -109,10 +109,10 @@ ELF_USER    = $(patsubst %.c, %, $(foreach file, $(SRC_USER), $(DIR_BUILD)/$(not
 
 SRC_CREATEIMAGE = ./tools/createimage.c
 ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
-SRC_EDITBATCH   = ./tools/editbatch.c
-ELF_EDITBATCH   = $(DIR_BUILD)/$(notdir $(SRC_EDITBATCH:.c=))
-BATCHFILENAME   = .batch
-CP_BATCHFILE    = $(DIR_BUILD)/$(BATCHFILENAME)
+# SRC_EDITBATCH   = ./tools/editbatch.c
+# ELF_EDITBATCH   = $(DIR_BUILD)/$(notdir $(SRC_EDITBATCH:.c=))
+# BATCHFILENAME   = .batch
+# CP_BATCHFILE    = $(DIR_BUILD)/$(BATCHFILENAME)
 
 # -----------------------------------------------------------------------
 # Top-level Rules
@@ -181,18 +181,19 @@ elf: $(ELF_BOOT) $(ELF_MAIN) $(LIB_TINYC) $(ELF_USER)
 $(ELF_CREATEIMAGE): $(SRC_CREATEIMAGE)
 	$(HOST_CC) $(SRC_CREATEIMAGE) -o $@ -ggdb -Wall -O2
 
-$(CP_BATCHFILE): $(BATCHFILENAME)
-	cp $< $@
+# $(CP_BATCHFILE): $(BATCHFILENAME)
+# 	cp $< $@
 
-image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER) $(CP_BATCHFILE)
+# image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER) $(CP_BATCHFILE)
+image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
 
 .PHONY: image
 
-$(ELF_EDITBATCH): $(SRC_EDITBATCH)
-	$(HOST_CC) $(SRC_EDITBATCH) -o $@ -ggdb -Wall -O2
+# $(ELF_EDITBATCH): $(SRC_EDITBATCH)
+# 	$(HOST_CC) $(SRC_EDITBATCH) -o $@ -ggdb -Wall -O2
 
-batch: $(ELF_EDITBATCH)
-	$(ELF_EDITBATCH)
+# batch: $(ELF_EDITBATCH)
+# 	$(ELF_EDITBATCH)
 
-.PHONY: batch
+# .PHONY: batch

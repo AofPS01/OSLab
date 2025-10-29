@@ -51,5 +51,77 @@ typedef list_node_t list_head;
 #define LIST_HEAD(name) struct list_node name = {&(name), &(name)}
 
 /* TODO: [p2-task1] implement your own list API */
+#define INIT_LIST_HEAD(ptr)    \
+    do                          \
+    {                           \
+        (ptr)->next = (ptr);   \
+        (ptr)->prev = (ptr);   \
+    } while (0)
+
+#define offsetof(type, member) ((size_t) & ((type *)0)->member)
+
+// 获取链表节点对应的实际数据结构
+#define list_entry(ptr, type, member) \
+    ((type *)((char *)(ptr)-offsetof(type, member)))
+
+// 检查链表是否为空（仅包含一个伪链表节点）
+#define list_empty(list) ((list)->next == (list))
+
+// 遍历链表
+#define list_for_each_entry(pos, head, member) \
+    for (pos = list_entry((head)->next, typeof(*pos), member); \
+            &pos->member != (head); \
+            pos = list_entry(pos->member.next, typeof(*pos), member)) 
+
+// 安全地遍历链表，在遍历过程中可以添加或删除节点
+#define list_for_each_entry_safe(pos, q, head, member) \
+    for (pos = list_entry((head)->next, typeof(*pos), member), \
+            q = list_entry(pos->member.next, typeof(*pos), member); \
+            &pos->member != (head); \
+            pos = q, q = list_entry(pos->member.next, typeof(*q), member))
+
+// 初始化链表头节点
+static inline void init_list_head(list_head *list)
+{
+    list->next = list->prev = list;
+}
+
+// 在 prev 和 next 之间插入一个新节点
+static inline void list_insert(list_head *new, list_head *prev, list_head *next)
+{
+    next->prev = new;
+    prev->next = new;
+    new->next = next;
+    new->prev = prev;
+}
+
+// 在链表头部添加一个节点
+static inline void list_add_head(list_head *new, list_head *head)
+{
+    list_insert(new, head, head->next);
+}
+
+// 在链表尾部添加一个节点
+static inline void list_add_tail(list_head *new, list_head *head)
+{
+    list_insert(new, head->prev, head);
+}
+
+// 从链表中删除一个节点（注意：仅从链表中移除节点，不释放分配的内存）
+static inline void list_delete_entry(list_head *entry)
+{
+    entry->next->prev = entry->prev;
+    entry->prev->next = entry->next;
+}
+
+static inline list_head *list_pop(list_head *head)
+{
+    if (list_empty(head))
+        return NULL;
+    list_head *first = head->next;
+    list_delete_entry(first);
+    first->next = first->prev = first;
+    return first;
+}
 
 #endif

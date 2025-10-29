@@ -75,7 +75,7 @@ typedef struct pcb
     /* process id */
     pid_t pid;
 
-    /* BLOCK | READY | RUNNING */
+    /* BLOCK | READY | RUNNING | EXITED */
     task_status_t status;
 
     /* cursor position */

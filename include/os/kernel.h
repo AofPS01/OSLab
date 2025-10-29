@@ -5,6 +5,7 @@
 #include <common.h>
 
 #define KERNEL_JMPTAB_BASE 0x51ffff00
+// 最多32个函数指针，也即是系统调用
 typedef enum {
     CONSOLE_PUTSTR,
     CONSOLE_PUTCHAR,
@@ -20,7 +21,9 @@ typedef enum {
     MUTEX_INIT,
     MUTEX_ACQ,
     MUTEX_RELEASE,
-    NUM_ENTRIES
+    NUM_ENTRIES,
+    WRITE,
+    REFLUSH
 } jmptab_idx_t;
 
 static inline long call_jmptab(long which, long arg0, long arg1, long arg2, long arg3, long arg4)

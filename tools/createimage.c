@@ -33,9 +33,9 @@ typedef struct {
     char task_name[TASK_NAME_MAXLEN];
 } task_info_t;  // occupies 32 bytes
 
-typedef struct {
-    char batchname[TASK_NAME_MAXLEN];   // batchname[15] = batch tasks num
-} batch_name_t; // each task name occupies 16 bytes
+// typedef struct {
+//     char batchname[TASK_NAME_MAXLEN];   // batchname[15] = batch tasks num
+// } batch_name_t; // each task name occupies 16 bytes
 
 // typedef struct {
 //     batch_name_t tasks[BATCH_TASK_MAXNUM];
@@ -44,7 +44,7 @@ typedef struct {
 #define TASK_MAXNUM 16
 static task_info_t taskinfo[TASK_MAXNUM];
 // static batch_file_t batchfile;
-static batch_name_t batches[BATCH_TASK_MAXNUM];
+// static batch_name_t batches[BATCH_TASK_MAXNUM];
 static unsigned int flag = 0;
 
 /* structure to store command line options */
@@ -101,7 +101,7 @@ int main(int argc, char **argv)
 /* TODO: [p1-task4] assign your task_info_t somewhere in 'create_image' */
 static void create_image(int nfiles, char *files[])
 {
-    int tasknum = nfiles - 3; // number of tasks, except bootblock, kernel and .batch
+    int tasknum = nfiles - 2; // number of tasks, except bootblock, kernel
     int nbytes_kernel = 0;
     int phyaddr = 0;
     FILE *fp = NULL, *img = NULL;
@@ -115,22 +115,11 @@ static void create_image(int nfiles, char *files[])
     /* for each input file */
     for (int fidx = 0; fidx < nfiles; ++fidx) {
 
-        int taskidx = fidx - 2; // for bootloader and kernel are in front of tasks, while .batch is at last
+        int taskidx = fidx - 2; // for bootloader and kernel are in front of tasks
 
         /* open input file */
         fp = fopen(*files, "r");
         assert(fp != NULL);
-
-        if (strcmp(*files, ".batch") == 0){
-            // there is a batch file
-            flag |= 0x1; // set bit 0 to 1
-            int ch;
-            while (ch = fgetc(fp), (ch <= 126 && ch >= 32));
-            memset(batches, ch, sizeof(batches));   // set all to task num
-            fclose(fp);
-            files++;
-            continue;
-        }
 
         /* read ELF header */
         read_ehdr(&ehdr, fp);
@@ -287,40 +276,21 @@ static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinf
 
     // 6. Write Task Info Array
     fseek(img, *phyaddr, SEEK_SET);
+    /*debug
+    // printf("end of img before writing task info: 0x%04x\n", *phyaddr);
+    // for (int i = 0; i < tasknum; i++) {
+    //     printf("task %d: name=%s, store_addr=0x%x, size=%d, entry=0x%x\n",
+    //            i, taskinfo[i].task_name, taskinfo[i].store_addr,
+    //            taskinfo[i].task_size, (unsigned int)taskinfo[i].entry);
+    // }
+    */
     fwrite(taskinfo, sizeof(task_info_t), tasknum, img); // Write tasknum * 32 bytes
-
-    // 7. Write Batch File After Task Info Array, occupies most BATCH_TASK_MAXNUM * TASK_NAME_MAXLEN bytes, here is 512 bytes
     *phyaddr += tasknum * sizeof(task_info_t);
-    printf("tasknum = %d, 0x%x\n", tasknum, *phyaddr);
-    const char *batch_filename = ".batch";
-    FILE *batch_fp = fopen(batch_filename, "r");
-    if (batch_fp != NULL) {
-        fread(batches, sizeof(batch_name_t), BATCH_TASK_MAXNUM, batch_fp);  // Read up to 32 task names
-        fseek(img, *phyaddr, SEEK_SET);
-        fwrite(batches, sizeof(batch_name_t), BATCH_TASK_MAXNUM, img); // Write 512 bytes
-        *phyaddr += BATCH_TASK_MAXNUM * sizeof(batch_name_t);
 
-        // Optionally, write actual batch file content to image
-        int ch = (int)((unsigned char)(batches[0].batchname[TASK_NAME_MAXLEN - 1])); // last byte of first task name stores task num
-        char charc;
-        if (ch == 255) printf("No valid batch tasks found in .batch file\n");
-        else {
-            printf("Batch tasks total number: %d\n", ch + 1);
-            int i = 0, j = 0;
-            for (i = 0; i <= ch; ++i) {
-                printf("%d. ", i + 1);
-                while (charc = batches[i].batchname[j], charc >= 32 && charc <= 126) {
-                    putchar(charc);
-                    j++;
-                }
-                j = 0;
-                putchar('\n');
-            }
-        }
-        fclose(batch_fp);
-    } else {
-        printf("No batch file found, skipping batch file write\n");
-    }
+    // 7. Final Padding to make the image size a multiple of sector size
+    fseek(img, 0, SEEK_END);
+    int imgsize = ftell(img);
+    write_padding(img, phyaddr, SECTOR_SIZE * NBYTES2SEC(imgsize));
 
     // 8. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
     fseek(img, BOOT_LOADER_SIG_OFFSET, SEEK_SET);
