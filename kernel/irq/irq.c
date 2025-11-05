@@ -14,23 +14,51 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
+    uint64_t code = scause & 0xf; // 取低 4 位(0 - 15)作为中断/异常代码，在本次实验中足够使用
+    printl("The code is %d, ", code);
+    if (scause >> 63)   // 中断
+    {
+        printl("it's an interrupt request.\n");
+        assert(code < IRQC_COUNT);
+        irq_table[code](regs, stval, scause);
+    }
+    else                // 异常
+    {
+        printl("it's an exception.\n");
+        assert(code < EXCC_COUNT);
+        exc_table[code](regs, stval, scause);
+    }
 }
 
 void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
+    // 设置下一次时钟中断
+    bios_set_timer(get_ticks() + TIMER_INTERVAL);
+    do_scheduler();
+    // 调度结束后刷新屏幕
+    screen_reflush();
 }
 
 void init_exception()
 {
     /* TODO: [p2-task3] initialize exc_table */
     /* NOTE: handle_syscall, handle_other, etc.*/
+    for (int i = 0; i < EXCC_COUNT; i++) {
+        exc_table[i] = handle_other;
+    }
+    exc_table[EXCC_SYSCALL] = handle_syscall;
 
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/
+    for (int i = 0; i < IRQC_COUNT; i++) {
+        irq_table[i] = handle_other;
+    }
+    irq_table[IRQC_S_TIMER] = handle_irq_timer;
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */
+    setup_exception();
 }
 
 void handle_other(regs_context_t *regs, uint64_t stval, uint64_t scause)

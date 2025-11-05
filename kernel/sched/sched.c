@@ -28,7 +28,7 @@ pid_t process_id = 1;
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
-
+    check_sleeping();
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
     /************************************************************/
@@ -37,7 +37,7 @@ void do_scheduler(void)
     list_node_t *next_node;
     if(prev->status==TASK_RUNNING)  // 处理主动中断的情况
     {
-        list_add_tail(&prev->list, &ready_queue);
+        list_add_tail(&prev->list, &ready_queue);   // 轮转式调度
         prev->status = TASK_READY;
     }
     if(list_empty(&ready_queue))
@@ -63,6 +63,10 @@ void do_sleep(uint32_t sleep_time)
     // 1. block the current_running
     // 2. set the wake up time for the blocked task
     // 3. reschedule because the current_running is blocked.
+    list_add_tail(&current_running->list, &sleep_queue);
+    current_running->wakeup_time = get_timer() + sleep_time;
+    current_running->status = TASK_BLOCKED;
+    do_scheduler();
 }
 
 void do_block(list_node_t *pcb_node, list_head *queue)

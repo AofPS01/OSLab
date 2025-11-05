@@ -9,8 +9,8 @@
 // BIOS function entry (jump here to use BIOS APIs)
 .equ bios_func_entry, 0x50150000
 
-// task info location (for p1-task4)
-.equ taskinfo_store_addr, 0x502001f4
+# // task info location (for p1-task4)
+# .equ taskinfo_store_addr, 0x502001f4
 
 .text
 .global main
@@ -32,10 +32,10 @@ main:
 	li  a7, BIOS_SDREAD
 	jal bios_func_entry
 
-	// TODO: [p1-task4] load task-related arguments and pass them to kernel
-	la  t0, taskinfo_store_addr
-	lw  a0, 0(t0)	// load task info physical address
-	lw  a1, 4(t0)	// load task number
+	# // TODO: [p1-task4] load task-related arguments and pass them to kernel
+	# la  t0, taskinfo_store_addr
+	# lw  a0, 0(t0)	// load task info physical address
+	# lw  a1, 4(t0)	// load task number
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
 	jal kernel

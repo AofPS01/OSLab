@@ -18,22 +18,13 @@
 #include <type.h>
 #include <csr.h>
 
-#define VERSION_BUF 50
 #define TASK_MEM_ENTRY (TASK_MEM_BASE + TASK_SIZE * TASK_MAXNUM)    // 0x52100000
-#define BATCH_MEM_ENTRY (TASK_MEM_ENTRY + GENERAL_SIZE)             // 0x52110000
-#define FILE_STORE_FLAG 0x502001f0
-// 0x502001f0, regard it as an unsigned int number (4 bytes),
-// bit 0 : whether there is a batch file (1: yes, 0: no)
-
-int version = 2; // version must between 0 and 9
-char buf[VERSION_BUF];
-int file_status;
+#define TASK_INFO_STORE_ADDR 0x502001f4
 
 extern void ret_from_exception();
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
-// batch_name_t batches[BATCH_TASK_MAXNUM];
 
 static void init_jmptab(void)
 {
@@ -59,13 +50,15 @@ static void init_jmptab(void)
     jmptab[SD_WRITE]        = (volatile long (*)())sd_write;
 }
 
-static void init_task_info(int taskinfo_store_addr, int tasknum)    // only read task list
+static void init_task_info()    // only read task list
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
-    int start_sector = taskinfo_store_addr / SECTOR_SIZE;
-    int bytes_offset = taskinfo_store_addr % SECTOR_SIZE;
-    int end_addr = taskinfo_store_addr + tasknum * sizeof(task_info_t);
+    int taskinfo_addr = *(volatile int *)TASK_INFO_STORE_ADDR;
+    int tasknum = *(volatile int *)(TASK_INFO_STORE_ADDR + 4);
+    int start_sector = taskinfo_addr / SECTOR_SIZE;
+    int bytes_offset = taskinfo_addr % SECTOR_SIZE;
+    int end_addr = taskinfo_addr + tasknum * sizeof(task_info_t);
     int end_sector = ((end_addr) / SECTOR_SIZE) + ((end_addr) % SECTOR_SIZE != 0);
     // here we read task info array and batch file into memory, which is convenient for batch writeback.
     bios_sd_read(TASK_MEM_ENTRY, end_sector - start_sector, start_sector);
@@ -87,38 +80,42 @@ static void init_pcb_stack(
       * NOTE: To run the task in user mode, you should set corresponding bits
       *     of sstatus(SPP, SPIE, etc.).
       */
-    // 在内核栈顶为寄存器上下文分配空间
+    // 在当前任务的内核栈栈顶，为 特权切换 时所需的 寄存器上下文 及 指示寄存器 分配空间
     regs_context_t *pt_regs =
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
 
-    memset(pt_regs, 0, sizeof(regs_context_t)); // 清空寄存器上下文
-    pt_regs->regs[2] = user_stack;              // 设置用户栈指针
-    pt_regs->regs[4]    = (reg_t) pcb;          // tp
-    pt_regs->sepc = entry_point;                // 设置程序入口地址
+    memset(pt_regs, 0, sizeof(regs_context_t)); // 清空特权切换寄存器上下文
+    pt_regs->regs[2]    = (reg_t) user_stack;           // 设置 sp 为用户栈指针
+    pt_regs->regs[4]    = (reg_t) pcb;                  // tp 指向当前进程 PCB
+    pt_regs->sepc       = (reg_t) entry_point;          // 设置程序入口地址
     pt_regs->sstatus    = (reg_t) (SR_SPIE & ~SR_SPP);  // 设置 sstatus，启用用户态中断
+    //（1）SPP表明进入S态之前的模式：当之前为user模式，则为0，其他为1
+    //（2）SIE使能S态的全局中断。为0时S态的中断不发生；
+    //     当运行在U态，SIE中的值被忽略，S态中断使能总被允许；
+    //     可以通过sie寄存器关闭S态的独立中断源
+    //（3）SPIE记录进入S态之前的中断使能情况
 
     /* TODO: [p2-task1] set sp to simulate just returning from switch_to
      * NOTE: you should prepare a stack, and push some values to
      * simulate a callee-saved context.
      */
-    // 紧挨着寄存器上下文存储任务切换上下文
+    // 紧挨着寄存器上下文存储任务切换上下文（内核态使用，存储callee-saved寄存器）
     switchto_context_t *pt_switchto =
         (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
     
     memset(pt_switchto, 0, sizeof(switchto_context_t)); // 清空任务切换上下文
-    // pt_switchto->regs[0] = (reg_t) ret_from_exception;  // 设置返回地址为异常处理返回点
-    pt_switchto->regs[0] = (reg_t) entry_point;  // 设置返回地址为任务入口点 // 暂时这样设置，因为还没有实现异常返回
+    pt_switchto->regs[0] = (reg_t) ret_from_exception;  // 设置返回地址为异常处理返回点
     pt_switchto->regs[1] = (reg_t) pt_switchto;         // 设置栈指针指向寄存器上下文
 
     /* 初始化 PCB */
-    pcb->kernel_sp = (reg_t)pt_switchto;    // 设置内核栈指针
-    pcb->user_sp = user_stack;
+    pcb->kernel_sp  = (reg_t) pt_switchto;  // 设置内核栈指针指向任务切换上下文
+    pcb->user_sp    = (reg_t) user_stack;   // 设置用户栈指针指向用户栈顶
 }
 
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "fly"};
+    char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};
     // char needed_task_name[][32] = {"print1", "print2"};
     int entry;
     for (int i = 1; i <= sizeof(needed_task_name) / 32; i++){
@@ -145,17 +142,26 @@ static void init_pcb(void)
 static void init_syscall(void)
 {
     // TODO: [p2-task3] initialize system call table.
+    syscall[SYSCALL_SLEEP]          = (long (*)())do_sleep;
+    syscall[SYSCALL_YIELD]          = (long (*)())do_scheduler;
+    syscall[SYSCALL_WRITE]          = (long (*)())screen_write;
+    syscall[SYSCALL_CURSOR]         = (long (*)())screen_move_cursor;
+    syscall[SYSCALL_REFLUSH]        = (long (*)())screen_reflush;
+    syscall[SYSCALL_GET_TIMEBASE]   = (long (*)())get_time_base;
+    syscall[SYSCALL_GET_TICK]       = (long (*)())get_ticks;
+    syscall[SYSCALL_LOCK_INIT]      = (long (*)())do_mutex_lock_init;
+    syscall[SYSCALL_LOCK_ACQ]       = (long (*)())do_mutex_lock_acquire;
+    syscall[SYSCALL_LOCK_RELEASE]   = (long (*)())do_mutex_lock_release;
 }
 /************************************************************/
 
-int main(int taskinfo_store_addr, int tasknum)
+int main()
 {
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
 
     // Init task information (〃'▽'〃)
-    init_task_info(taskinfo_store_addr, tasknum);
-    // file_status = *(volatile int *)(FILE_STORE_FLAG);
+    init_task_info();
 
     // Init Process Control Blocks |•'-'•) ✧
     init_pcb();
@@ -163,6 +169,7 @@ int main(int taskinfo_store_addr, int tasknum)
 
     // Read CPU frequency (｡•ᴗ-)_
     time_base = bios_read_fdt(TIMEBASE);
+    printl("time is set to %d Hz\n", time_base);
 
     // Init lock mechanism o(´^｀)o
     init_locks();
@@ -182,200 +189,18 @@ int main(int taskinfo_store_addr, int tasknum)
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
-    
-
+    bios_set_timer(get_ticks() + TIMER_INTERVAL);   // 默认设置定时器为下一次时间中断
+    enable_interrupt();                             // 全局开启中断(设置SSTATUS寄存器的SIE位)
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
-    // int ch;
-    // char cmd_buf[128] = "\0";
-    // int cmd_pos = 0;
-    // int batch_store_addr = taskinfo_store_addr + tasknum * sizeof(task_info_t);
-    // int batch_start_sector = (batch_store_addr) / SECTOR_SIZE;
-    // int batch_offset = (batch_store_addr) % SECTOR_SIZE;
-    // int batch_end_sector = NBYTES2SEC(batch_store_addr + sizeof(batches));
-    // int batch_mem_store = BATCH_MEM_ENTRY + batch_offset;
-    // int batch_num = 0;
-    // int didntread = 1; // whether sd_read batch file, only once
-    // char temp[BATCH_TASK_NAME_MAXLEN];
-    // uint64_t entry = 0;
     while (1)
     {
         // If you do non-preemptive scheduling, it's used to surrender control
-        do_scheduler();
-
+        // do_scheduler();
         // If you do preemptive scheduling, they're used to enable CSR_SIE and wfi
-        // enable_preempt();
-
-    //     print("> ");
-    //     ch = inputc();
-    //     newline();
-    //     switch (ch) {
-    //         case 'h': help(); break;    // help
-    //         case 'c': clr(); break;     // clear screen
-    //         case 'v': printd(anl("Hello OS!\n\rVersion: %d"), version); break; // show version
-    //         case '\n': case '\r': break;    // newline(); break;
-    //         case 'p': println(cmd_buf); break;  // print command buffer
-    //         case 'l': // list tasks
-    //             println("-- Task List --");
-    //             println("0. .batch");
-    //             for (int i = 0; i < TASK_MAXNUM; ++i) {
-    //                 if (tasks[i].task_name[0] != '\0') {
-    //                     printd("%d. ", i + 1);
-    //                     println(tasks[i].task_name);
-    //                 }
-    //             }
-    //             println("---------------");
-    //             break;
-    //         case '.': // run tasks, like "source" in Linux
-    //             entry = load_task_img(cmd_buf);
-    //             if (entry != 0) {
-    //                 // Jump to the entry point of the user program
-    //                 void (*user_prog)() = (void (*)())entry;
-    //                 user_prog();
-    //                 newline();
-    //             }
-    //             else {
-    //                 prints("%s is an invalid task name!\n\r", cmd_buf);
-    //             }
-    //             break;
-    //         case '/': // echo & input command(temporarily)
-    //             while (ch = inputcn(), ch != '\n' && ch != '\r') {
-    //                 if (ch == 27) {
-    //                     cmd_pos = 0;
-    //                     print("\n\r^[Escape] Cancelled");
-    //                     break;
-    //                 }
-    //                 else if (ch == 127) { // Backspace (find)
-    //                     if (cmd_pos > 0) {
-    //                         cmd_pos--;
-    //                         backspace();
-    //                     }
-    //                     else alarm(); // actually it doesn't bell
-    //                 }
-    //                 else if (ch >= 32 && ch <= 126) { // Printable characters
-    //                     if (cmd_pos < sizeof(cmd_buf) - 1) {
-    //                         cmd_buf[cmd_pos++] = (char)ch;
-    //                         outputc(ch);
-    //                     }
-    //                     else {
-    //                         print("\n\rCommand buffer full!\n\r");
-    //                         print(cmd_buf);
-    //                     }
-    //                 }
-    //             }
-    //             cmd_buf[cmd_pos] = '\0';
-    //             print(cmd_pos ? "\n\rStored successfully!\n\r" : "\n\r");
-    //             cmd_pos = 0;
-    //             break;
-    //         case 'b': // start batch engine
-    //         if (file_status & 0x1){
-    //             if (didntread) bios_sd_read(BATCH_MEM_ENTRY, batch_end_sector - batch_start_sector, batch_start_sector);
-    //             memcpy((uint8_t *)batches, (uint8_t *)((uintptr_t)(batch_mem_store)), sizeof(batches));
-    //             batch_num = get_batch_num((char *)batches[0].batchname);
-    //         } else {
-    //             memset(batches, 0xFF, sizeof(batches)); // set all to invalid
-    //             batch_num = 0;
-    //         }
-    //             println("------ Batch Engine Started ------");
-    //             batch("version");
-    //             batch("help");
-    //             println("----------------------------------");
-    //         while (1) {
-    //             print("batch> ");
-    //             ch = inputc();
-    //             newline();
-    //             if (ch == 27 || ch == 'q') break;   // Escape or 'q' to quit
-    //         switch (ch) {
-    //             case 'h': batch("help"); break; // help
-    //             case 'v': batch("version"); break; // show version
-    //             case 'c': clr(); break;     // clear screen
-    //             case '\n': case '\r': break;// newline(); break;
-    //             case 'l': // list all tasks
-    //                 println("-- Task List --");
-    //                 println("0. .batch");
-    //                 for (int i = 0; i < tasknum; ++i) {
-    //                     printd("%d. ", i + 1);
-    //                     println(tasks[i].task_name);
-    //                 }
-    //                 println("---------------");
-    //                 break;
-    //             case 'p': // list tasks in batch
-    //                 println("-- Batch Task List --");
-    //                 println("Batch file name: .batch");
-    //                 printd("Total %d tasks in batch file:\n\r", batch_num);
-    //                 for (int i = 0; i < batch_num; ++i) {
-    //                     printd("%d. ", i + 1);
-    //                     get_batch_name(temp, batches[i].batchname);
-    //                     println(temp);
-    //                 }
-    //                 println("---------------------");
-    //                 break;
-    //             case 'r': // run tasks in batch
-    //                 println("-- Start Running Batch Tasks --");
-    //                 for (int i = 0; i < batch_num; ++i) {
-    //                     get_batch_name(temp, batches[i].batchname);
-    //                     entry = load_task_img(temp);
-    //                     if (entry != 0) {
-    //                         prints("*Running task %s...\n\r\n\r", temp);
-    //                         void (*user_prog)() = (void (*)())entry;
-    //                         user_prog();
-    //                         prints("\n\r*Task %s finished.\n\r", temp);
-    //                         printd("*Processed %d", i + 1);
-    //                         printd("/%d tasks in batch file.\n\r", batch_num);
-    //                     }
-    //                     else {
-    //                         prints("*%s is an invalid task name!\n\r", temp);
-    //                     }
-    //                     println("------------------------------");
-    //                 }
-    //                 printd("All %d tasks in batch file executed.\n\r", batch_num);
-    //                 break;
-    //             case 'w': // write back batch file to disk
-    //                 printd("Input your batch tasks number (max %d): ", BATCH_TASK_MAXNUM);
-    //                 int new_batch_num = inputd();
-    //                 if (new_batch_num == 0) {
-    //                     print("No task in batch file now.\n\r");
-    //                     memset(batches, 0xFF, sizeof(batches)); // set all to invalid
-    //                     batch_num = 0;
-    //                     memcpy((uint8_t *)(uintptr_t)batch_mem_store, (uint8_t *)batches, sizeof(batches));
-    //                     bios_sd_write(BATCH_MEM_ENTRY, batch_end_sector - batch_start_sector, batch_start_sector);
-    //                     break;
-    //                 }
-    //                 else if (new_batch_num < 0 || new_batch_num > BATCH_TASK_MAXNUM) {
-    //                     printd("Invalid number! It should be between 0 and %d.\n\r", BATCH_TASK_MAXNUM);
-    //                     println("Nothing changed.");
-    //                     break;
-    //                 }
-    //                 batch_num = new_batch_num;
-    //                 memset(batches, batch_num - 1, sizeof(batches));   // set all to task num
-    //                 printd("Input your batch tasks name, each name ends with Enter (max %d chars each):\n\r", BATCH_TASK_NAME_MAXLEN - 1);
-    //                 int len = 0;
-    //                 for (int i = 0; i < batch_num; ++i) {
-    //                     printd("Task %d: ", i + 1);
-    //                     inputsmax(temp, BATCH_TASK_NAME_MAXLEN);
-    //                     len = strlen(temp);
-    //                     if (len <= 0) {
-    //                         println("Input again!");
-    //                         i--;
-    //                         continue;
-    //                     }
-    //                     memcpy((uint8_t *)batches[i].batchname, (uint8_t *)temp, len);
-    //                 }
-    //                 memcpy((uint8_t *)(uintptr_t)batch_mem_store, (uint8_t *)batches, sizeof(batches));
-    //                 bios_sd_write(BATCH_MEM_ENTRY, batch_end_sector - batch_start_sector, batch_start_sector);
-    //                 file_status |= 0x1; // set bit 0 to 1
-    //                 *(volatile int *)(FILE_STORE_FLAG) = file_status;
-    //                 bios_sd_write(BOOT_ADDR, 1, 0); // write back boot block
-    //                 printd("Batch file is written back to image at sector %d. \n\r", batch_start_sector);
-    //                 printd("Occupied %d sectors.\n\r", batch_end_sector - batch_start_sector);
-    //                 break;
-    //             default: continue;
-    //         }
-    //         }
-    //             break;
-    //         default: continue;
-    //     }
+        enable_preempt();
+        asm volatile("wfi");
     }
     // // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
     // while (1)

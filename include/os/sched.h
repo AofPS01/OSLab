@@ -35,6 +35,7 @@
 #define NUM_MAX_TASK 16
 
 /* used to save register infomation */
+/* used in privillage switch from user to supervisor or opposite */
 typedef struct regs_context
 {
     /* Saved main processor registers.*/
@@ -43,11 +44,11 @@ typedef struct regs_context
     /* Saved special registers. */
     reg_t sstatus;
     reg_t sepc;
-    reg_t sbadaddr;
+    reg_t sbadaddr; // it's equivalent to stval, just different name in old&new standards.
     reg_t scause;
 } regs_context_t;
 
-/* used to save register infomation in switch_to */
+/* used to save register infomation in switch_to, used in pcb switch @kernel state */
 typedef struct switchto_context
 {
     /* Callee saved registers.*/
