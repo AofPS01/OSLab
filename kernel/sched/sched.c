@@ -119,9 +119,21 @@ void do_unblock(list_node_t *pcb_node)
 void set_sche_workload(int remain_length, int check2end)
 {
     pcb_t *p = current_running;
-    flights[p->pid].remain_length = (remain_length >= check2end) ? remain_length - check2end : remain_length;
-    flights[p->pid].needstop = (flights[p->pid].stage == 1 && remain_length == 0)
-                            || (flights[p->pid].stage == 0 && remain_length == check2end);
+    flight_info_t *f = &flights[p->pid];
+
+    // remain_length 用于反映当前任务“剩余工作量”，但不影响调度资格
+    f->remain_length = (remain_length >= check2end)
+                        ? remain_length - check2end
+                        : remain_length;
+
+    // 不再使用 needstop 阻塞机制
+    f->needstop = 0;
+
+    // 可选：让 stage 在完成一轮后翻转，用于动态调整时间片策略
+    if (remain_length == 0) {
+        f->stage ^= 1;  // 可选，不想用直接删掉
+        f->remain_length = 60;  // 重新补充一轮 workload
+    }
 }
 
 void get_proper_task(list_head *rdq)
@@ -140,13 +152,10 @@ void get_proper_task(list_head *rdq)
             flights[p->pid].timeslice = 1;
         }
         isinit = 0;
-        return;
     }
     list_for_each_entry(p, rdq, list)
     {
         f = &flights[p->pid];
-        if (f->needstop)    // skip those need to stop
-            continue;
         if (f->remain_length > maxremain)   // 如果长度多于当前最大值，更新
         {
             maxremain = f->remain_length;
@@ -160,7 +169,6 @@ void get_proper_task(list_head *rdq)
         {
             flights[p->pid].remain_length = 60;
             flights[p->pid].stage ^= 1; // switch stage
-            flights[p->pid].needstop = 0;
             flights[p->pid].timeslice = 1;  // reset timeslice
         }
         return;
