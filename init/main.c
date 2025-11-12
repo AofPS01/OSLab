@@ -115,7 +115,8 @@ static void init_pcb_stack(
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};
+    char needed_task_name[][32] = {"fly1", "fly2", "fly3", "fly4", "fly5"}; // task5
+    // char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};  // task4
     // char needed_task_name[][32] = {"print1", "print2"};
     int entry;
     for (int i = 1; i <= sizeof(needed_task_name) / 32; i++){
@@ -131,6 +132,14 @@ static void init_pcb(void)
         );
         list_add_tail(&pcb[i].list, &ready_queue);
     }
+    printl("> [INIT] PCB initialization completed.\n");
+    printl("Ready queue:");
+    list_node_t* node;
+    list_for_each(node, &ready_queue)
+    {
+        pcb_t* p = list_entry(node, pcb_t, list);
+        printl("%d ", p->pid);
+    }
     pcb[0] = pid0_pcb;
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
@@ -142,16 +151,18 @@ static void init_pcb(void)
 static void init_syscall(void)
 {
     // TODO: [p2-task3] initialize system call table.
-    syscall[SYSCALL_SLEEP]          = (long (*)())do_sleep;
-    syscall[SYSCALL_YIELD]          = (long (*)())do_scheduler;
-    syscall[SYSCALL_WRITE]          = (long (*)())screen_write;
-    syscall[SYSCALL_CURSOR]         = (long (*)())screen_move_cursor;
-    syscall[SYSCALL_REFLUSH]        = (long (*)())screen_reflush;
-    syscall[SYSCALL_GET_TIMEBASE]   = (long (*)())get_time_base;
-    syscall[SYSCALL_GET_TICK]       = (long (*)())get_ticks;
-    syscall[SYSCALL_LOCK_INIT]      = (long (*)())do_mutex_lock_init;
-    syscall[SYSCALL_LOCK_ACQ]       = (long (*)())do_mutex_lock_acquire;
-    syscall[SYSCALL_LOCK_RELEASE]   = (long (*)())do_mutex_lock_release;
+    syscall[SYSCALL_SLEEP]              = (long (*)())do_sleep;
+    syscall[SYSCALL_YIELD]              = (long (*)())do_scheduler;
+    syscall[SYSCALL_WRITE]              = (long (*)())screen_write;
+    syscall[SYSCALL_CURSOR]             = (long (*)())screen_move_cursor;
+    syscall[SYSCALL_REFLUSH]            = (long (*)())screen_reflush;
+    syscall[SYSCALL_GET_TIMEBASE]       = (long (*)())get_time_base;
+    syscall[SYSCALL_GET_TICK]           = (long (*)())get_ticks;
+    syscall[SYSCALL_LOCK_INIT]          = (long (*)())do_mutex_lock_init;
+    syscall[SYSCALL_LOCK_ACQ]           = (long (*)())do_mutex_lock_acquire;
+    syscall[SYSCALL_LOCK_RELEASE]       = (long (*)())do_mutex_lock_release;
+    // TODO: [p2-task5] initialize other syscalls.
+    syscall[SYSCALL_SET_SCHE_WORKLOAD]  = (long (*)())set_sche_workload;
 }
 /************************************************************/
 
@@ -189,7 +200,7 @@ int main()
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
-    bios_set_timer(get_ticks() + TIMER_INTERVAL);   // 默认设置定时器为下一次时间中断
+    // bios_set_timer(get_ticks() + TIMER_INTERVAL);   // 默认设置定时器为下一次时间中断
     enable_interrupt();                             // 全局开启中断(设置SSTATUS寄存器的SIE位)
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],

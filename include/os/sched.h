@@ -88,6 +88,15 @@ typedef struct pcb
 
 } pcb_t;
 
+typedef struct flight_info {
+    int remain_length;
+    int needstop;
+    int stage;
+    int timeslice;
+} flight_info_t;
+
+extern flight_info_t flights[NUM_MAX_TASK];
+
 /* ready queue to run */
 extern list_head ready_queue;
 
@@ -108,6 +117,9 @@ void do_sleep(uint32_t);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);
+
+void get_proper_task(list_head *queue);
+void set_sche_workload(int, int);
 
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */

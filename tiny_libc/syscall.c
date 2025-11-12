@@ -99,6 +99,12 @@ void sys_sleep(uint32_t time)
     invoke_syscall(SYSCALL_SLEEP, (long)time, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
+// [p2-task5], designed by myself, used in fly1.c ~ fly5.c to upload current position of plane
+void sys_set_sche_workload(int remain_length, int check2end)
+{
+    invoke_syscall(SYSCALL_SET_SCHE_WORKLOAD, remain_length, check2end, IGNORE, IGNORE, IGNORE);
+}
+
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */
 /************************************************************/

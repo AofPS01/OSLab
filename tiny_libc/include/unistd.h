@@ -13,6 +13,8 @@ long sys_get_tick(void);
 int sys_mutex_init(int key);
 void sys_mutex_acquire(int mutex_idx);
 void sys_mutex_release(int mutex_idx);
+// [p2-task5], designed by myself, used in fly1.c ~ fly5.c to upload current position of plane
+void sys_set_sche_workload(int remain_length, int check2end);
 
 /************************************************************/
 /* Do not touch this comment. Reserved for future projects. */
