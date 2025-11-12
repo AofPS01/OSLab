@@ -119,21 +119,9 @@ void do_unblock(list_node_t *pcb_node)
 void set_sche_workload(int remain_length, int check2end)
 {
     pcb_t *p = current_running;
-    flight_info_t *f = &flights[p->pid];
-
-    // remain_length 用于反映当前任务“剩余工作量”，但不影响调度资格
-    f->remain_length = (remain_length >= check2end)
-                        ? remain_length - check2end
-                        : remain_length;
-
-    // 不再使用 needstop 阻塞机制
-    f->needstop = 0;
-
-    // 可选：让 stage 在完成一轮后翻转，用于动态调整时间片策略
-    if (remain_length == 0) {
-        f->stage ^= 1;  // 可选，不想用直接删掉
-        f->remain_length = 60;  // 重新补充一轮 workload
-    }
+    flights[p->pid].progress = (remain_length >= check2end) ? (remain_length - check2end) * 3600 / (60 - check2end) : remain_length * 3600 / check2end;
+    flights[p->pid].needstop = (flights[p->pid].stage == 1 && remain_length == 0)
+                            || (flights[p->pid].stage == 0 && remain_length == check2end);
 }
 
 void get_proper_task(list_head *rdq)
@@ -146,7 +134,7 @@ void get_proper_task(list_head *rdq)
         // 初始化各个 flight_info 结构体
         list_for_each_entry(p, rdq, list)
         {
-            flights[p->pid].remain_length = 60;
+            flights[p->pid].progress = 3600;
             flights[p->pid].needstop = 0;
             flights[p->pid].stage = 0;
             flights[p->pid].timeslice = 1;
@@ -156,9 +144,11 @@ void get_proper_task(list_head *rdq)
     list_for_each_entry(p, rdq, list)
     {
         f = &flights[p->pid];
-        if (f->remain_length > maxremain)   // 如果长度多于当前最大值，更新
+        if (f->needstop)    // skip those need to stop
+            continue;
+        if (f->progress > maxremain)   // 如果长度多于当前最大值，更新
         {
-            maxremain = f->remain_length;
+            maxremain = f->progress;
             correspid = p->pid;
         }
     }
@@ -167,8 +157,9 @@ void get_proper_task(list_head *rdq)
         // reset all needstop flags
         list_for_each_entry(p, rdq, list)
         {
-            flights[p->pid].remain_length = 60;
+            flights[p->pid].progress = 3600;
             flights[p->pid].stage ^= 1; // switch stage
+            flights[p->pid].needstop = 0;
             flights[p->pid].timeslice = 1;  // reset timeslice
         }
         return;

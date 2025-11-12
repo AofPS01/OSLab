@@ -89,7 +89,7 @@ typedef struct pcb
 } pcb_t;
 
 typedef struct flight_info {
-    int remain_length;
+    int progress;
     int needstop;
     int stage;
     int timeslice;
