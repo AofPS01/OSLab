@@ -79,7 +79,9 @@ void do_scheduler(void)
     next_node = list_pop(&ready_queue);
     current_running = list_entry(next_node, pcb_t, list);
     current_running->status = TASK_RUNNING;
-    bios_set_timer(get_ticks() + TIMER_INTERVAL * flights[current_running->pid].timeslice);
+    int ts = flights[current_running->pid].timeslice;
+    if (ts <= 0 || current_running->pid <= 0 || current_running->pid >= NUM_MAX_TASK) ts = 1;
+    bios_set_timer(get_ticks() + TIMER_INTERVAL * ts);
 
     switch_to(prev, current_running);
 }
@@ -124,11 +126,10 @@ void set_sche_workload(int remain_length, int check2end)
 
 void get_proper_task(list_head *rdq)
 {
-    int maxremain = 0;
+    int maxremain = -1;
     int correspid = 1; // default pid=1
     pcb_t* p;
     flight_info_t* f;
-    list_node_t* node;
     if (isinit) {
         // 初始化各个 flight_info 结构体
         list_for_each_entry(p, rdq, list)
@@ -144,20 +145,15 @@ void get_proper_task(list_head *rdq)
     list_for_each_entry(p, rdq, list)
     {
         f = &flights[p->pid];
-        if (f->timeslice > 1) f->timeslice >>= 1; // reduce timeslice
         if (f->needstop)    // skip those need to stop
-        {
-            node = list_pop(&ready_queue);
-            list_add_tail(node, &ready_queue);
             continue;
-        }
         if (f->remain_length > maxremain)   // 如果长度多于当前最大值，更新
         {
             maxremain = f->remain_length;
             correspid = p->pid;
         }
     }
-    if (maxremain == 0) // all need to stop
+    if (maxremain <= 0) // all need to stop
     {
         // reset all needstop flags
         list_for_each_entry(p, rdq, list)
@@ -169,9 +165,31 @@ void get_proper_task(list_head *rdq)
         }
         return;
     }
-    if (flights[correspid].timeslice < (MAXTIMESLICE >> 1))
+    list_for_each_entry(p, rdq, list)
     {
-        flights[correspid].timeslice <<= 2; // increase timeslice(times 4)
+        f = &flights[p->pid];
+        if (p->pid == correspid)
+        {
+            int newts = f->timeslice * 2;
+            if (newts > MAXTIMESLICE) newts = MAXTIMESLICE;
+            f->timeslice = newts;
+        }
+        else
+        {
+            int newts = f->timeslice / 2;
+            if (newts < 1) newts = 1;
+            f->timeslice = newts;
+        }
+    }
+    if (correspid >= 0) {
+        list_for_each_entry(p, rdq, list) {
+            if (p->pid == correspid) {
+                /* 把 p->list 从队列中摘下并加到头部（list_add = add at head） */
+                list_delete_entry(&p->list);
+                list_add_head(&p->list, rdq); /* list_add 插入在 rdq head 之后，成为队首 */
+                break;
+            }
+        }
     }
     return;
 }
