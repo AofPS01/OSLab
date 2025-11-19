@@ -200,7 +200,7 @@ int main()
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
-    bios_set_timer(get_ticks() + TIMER_INTERVAL);   // 默认设置定时器为下一次时间中断
+    bios_set_timer(get_ticks() + TIMER_INTERVAL);   // 默认设置定时器为下一次时间中断，需要设置，不然上板测试 [p2-t5] 时无响应
     enable_interrupt();                             // 全局开启中断(设置SSTATUS寄存器的SIE位)
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],

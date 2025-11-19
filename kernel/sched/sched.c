@@ -26,44 +26,15 @@ LIST_HEAD(sleep_queue);
 // 这个是用来给各个进程分配pid的，全局唯一，从1开始
 pid_t process_id = 1;
 
-// void do_scheduler(void)
-// {
-//     // TODO: [p2-task3] Check sleep queue to wake up PCBs
-//     check_sleeping();
-//     /************************************************************/
-//     /* Do not touch this comment. Reserved for future projects. */
-//     /************************************************************/
-//     pcb_t *prev = current_running;
-//     // TODO: [p2-task1] Modify the current_running pointer.
-//     list_node_t *next_node;
-//     if(prev->status==TASK_RUNNING)  // 处理主动中断的情况
-//     {
-//         list_add_tail(&prev->list, &ready_queue);   // 轮转式调度
-//         prev->status = TASK_READY;
-//     }
-//     if(list_empty(&ready_queue))
-//     {
-//         do_scheduler(); // nothing to do 
-//         return;
-//     }
-//     else
-//     {
-//         next_node = list_pop(&ready_queue);
-//     }
-//     current_running = list_entry(next_node, pcb_t, list);
-//     current_running->status = TASK_RUNNING;
-
-//     // TODO: [p2-task1] switch_to current_running
-//     switch_to(prev, current_running);
-// }
-
-flight_info_t flights[NUM_MAX_TASK];
-const int MAXTIMESLICE = 8;
-int isinit = 1;
-
 void do_scheduler(void)
 {
+    // TODO: [p2-task3] Check sleep queue to wake up PCBs
+    check_sleeping();
+    /************************************************************/
+    /* Do not touch this comment. Reserved for future projects. */
+    /************************************************************/
     pcb_t *prev = current_running;
+    // TODO: [p2-task1] Modify the current_running pointer.
     list_node_t *next_node;
     if(prev->status==TASK_RUNNING)  // 处理主动中断的情况
     {
@@ -72,19 +43,48 @@ void do_scheduler(void)
     }
     if(list_empty(&ready_queue))
     {
-        do_scheduler(); // nothing to do, maybe dangerous
+        do_scheduler(); // nothing to do 
         return;
     }
-    get_proper_task(&ready_queue);
-    next_node = list_pop(&ready_queue);
+    else
+    {
+        next_node = list_pop(&ready_queue);
+    }
     current_running = list_entry(next_node, pcb_t, list);
     current_running->status = TASK_RUNNING;
-    int ts = flights[current_running->pid].timeslice;
-    if (ts <= 0 || current_running->pid <= 0 || current_running->pid >= NUM_MAX_TASK) ts = 1;
-    bios_set_timer(get_ticks() + TIMER_INTERVAL * ts);
 
+    // TODO: [p2-task1] switch_to current_running
     switch_to(prev, current_running);
 }
+
+flight_info_t flights[NUM_MAX_TASK];
+const int MAXTIMESLICE = 8;
+int isinit = 1;
+
+// void do_scheduler(void)
+// {
+//     pcb_t *prev = current_running;
+//     list_node_t *next_node;
+//     if(prev->status==TASK_RUNNING)  // 处理主动中断的情况
+//     {
+//         list_add_tail(&prev->list, &ready_queue);   // 轮转式调度
+//         prev->status = TASK_READY;
+//     }
+//     if(list_empty(&ready_queue))
+//     {
+//         do_scheduler(); // nothing to do, maybe dangerous
+//         return;
+//     }
+//     get_proper_task(&ready_queue);
+//     next_node = list_pop(&ready_queue);
+//     current_running = list_entry(next_node, pcb_t, list);
+//     current_running->status = TASK_RUNNING;
+//     int ts = flights[current_running->pid].timeslice;
+//     if (ts <= 0 || current_running->pid <= 0 || current_running->pid >= NUM_MAX_TASK) ts = 1;
+//     bios_set_timer(get_ticks() + TIMER_INTERVAL * ts);
+
+//     switch_to(prev, current_running);
+// }
 
 void do_sleep(uint32_t sleep_time)
 {

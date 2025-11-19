@@ -67,10 +67,16 @@ typedef list_node_t list_head;
 // 检查链表是否为空（仅包含一个伪链表节点）
 #define list_empty(list) ((list)->next == (list))
 
+// 遍历链表节点
 #define list_for_each(node, head) \
     for (node = (head)->next; node != (head); node = node->next)
 
-// 遍历链表
+// 安全地遍历链表节点，在遍历过程中可以添加或删除节点
+#define list_for_each_safe(node, q, head)        \
+    for (node = (head)->next, q = node->next; node != (head); \
+         node = q, q = node->next)
+
+// 遍历链表中的每个数据结构实体
 #define list_for_each_entry(pos, head, member) \
     for (pos = list_entry((head)->next, typeof(*pos), member); \
             &pos->member != (head); \

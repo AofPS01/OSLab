@@ -7,3 +7,5 @@ compile_commands.json
 build/
 # ignore explain files, whose format is designed by myself
 *.epl
+# ignore txt files
+*.txt
