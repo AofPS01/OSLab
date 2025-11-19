@@ -4,6 +4,8 @@
 #include <os/time.h>
 #include <os/mm.h>
 #include <os/kernel.h>
+#include <os/task.h>
+#include <os/loader.h>
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
@@ -25,6 +27,14 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 // 这个是用来给各个进程分配pid的，全局唯一，从1开始
 pid_t process_id = 1;
+
+const char *status_str[] = {
+    "BLOCKED",
+    "RUNNING",
+    "READY",
+    "EXITED",
+    "UNUSED"
+};
 
 void do_scheduler(void)
 {
@@ -191,4 +201,36 @@ void get_proper_task(list_head *rdq)
         }
     }
     return;
+}
+
+// [p3-task1] syscall related.
+pid_t do_exec(char *name, int argc, char **argv)
+{
+    return 0;
+}
+
+void do_exit()
+{
+    do_kill(current_running->pid);
+    do_scheduler();
+}
+
+int do_kill(pid_t pid)
+{
+    return 0;
+}
+
+int do_waitpid(pid_t pid)
+{
+    return 0;
+}
+
+void do_process_show()
+{
+
+}
+
+pid_t do_getpid()
+{
+    return current_running->pid;
 }

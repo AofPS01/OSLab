@@ -60,6 +60,7 @@ typedef enum {
     TASK_RUNNING,
     TASK_READY,
     TASK_EXITED,
+    TASK_UNUSED
 } task_status_t;
 
 /* Process Control Block */

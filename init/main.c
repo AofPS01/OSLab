@@ -115,9 +115,10 @@ static void init_pcb_stack(
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    char needed_task_name[][32] = {"fly1", "fly2", "fly3", "fly4", "fly5"}; // task5
-    // char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};  // task4
+    // char needed_task_name[][32] = {"fly1", "fly2", "fly3", "fly4", "fly5"}; // [p2-task5]
+    // char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};  // [p2-task4]
     // char needed_task_name[][32] = {"print1", "print2"};
+    char needed_task_name[][32] = {"shell"};
     int entry;
     for (int i = 1; i <= sizeof(needed_task_name) / 32; i++){
         pcb[i].pid = process_id++;
@@ -140,6 +141,7 @@ static void init_pcb(void)
         pcb_t* p = list_entry(node, pcb_t, list);
         printl("%d ", p->pid);
     }
+    printl("\n");
     pcb[0] = pid0_pcb;
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
@@ -163,6 +165,15 @@ static void init_syscall(void)
     syscall[SYSCALL_LOCK_RELEASE]       = (long (*)())do_mutex_lock_release;
     // TODO: [p2-task5] initialize other syscalls.
     syscall[SYSCALL_SET_SCHE_WORKLOAD]  = (long (*)())set_sche_workload;
+    // TODO: [p3] initialize other syscalls.
+    syscall[SYSCALL_EXEC]               = (long (*)())do_exec;
+    syscall[SYSCALL_EXIT]               = (long (*)())do_exit;
+    syscall[SYSCALL_KILL]               = (long (*)())do_kill;
+    syscall[SYSCALL_WAITPID]            = (long (*)())do_waitpid;
+    syscall[SYSCALL_PS]                 = (long (*)())do_process_show;
+    syscall[SYSCALL_GETPID]             = (long (*)())do_getpid;
+    syscall[SYSCALL_READCH]             = (long (*)())port_read_ch; // not use "bios_getchar" because it comes from jmptab
+    syscall[SYSCALL_CLEAR]              = (long (*)())screen_clear;
 }
 /************************************************************/
 
@@ -180,7 +191,7 @@ int main()
 
     // Read CPU frequency (｡•ᴗ-)_
     time_base = bios_read_fdt(TIMEBASE);
-    printl("time is set to %d Hz\n", time_base);
+    printl("Time is set to %d Hz\n", time_base);
 
     // Init lock mechanism o(´^｀)o
     init_locks();
