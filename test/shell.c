@@ -26,14 +26,14 @@
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * */
 
 #include <stdio.h>
-#include <stdint.h>
+// #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
 #include <ctype.h>
 
 #define SHELL_BEGIN 20
-#define HISTORY_COUNT 10    // history buffer size, realize as a stack
+#define HISTORY_COUNT 10    // history buffer size, realize as a stack  // 该功能有些复杂，暂不给予实现
 #define CMD_MAXLEN 60       // max length of a command
 #define MAXCMDNUM 32        // max number of commands
 
@@ -85,7 +85,7 @@ int main(void)
         // TODO [P3-task1]: parse input
         // note: backspace maybe 8('\b') or 127(delete)
         type = parse_cmd(cmd_buf, &argc, argv);
-        bg = (argc > 0 && strcmp(argv[argc - 1], "&") == 0);
+        bg = (argc > 0 && argv[argc - 1][0] == '&' && argv[argc - 1][1] == '\0') ? 1 : 0;
         switch (type)
         {
         case CEXEC:
@@ -106,11 +106,12 @@ int main(void)
             }
             if (!bg && !err)
             {
+                printf("task %s keep running, waiting for it to finish...\n", argv[1]);
                 sys_waitpid(pid);
             }
             break;
         case CEXIT:
-            sys_exit();
+            // sys_exit(); // now is unavailable
             break;
         case CSLEEP:
             if (argc != 2)
@@ -126,6 +127,11 @@ int main(void)
                 break;
             }
             pid = atoi(argv[1]);
+            if (pid == 1 || pid == 0)
+            {
+                printf("Error: cannot kill pid %d!\n", pid);
+                break;
+            }
             if (sys_kill(pid))
             {
                 printf("Info: kill %d successfully.\n", pid);
@@ -148,7 +154,7 @@ int main(void)
             printf("------------------- COMMAND -------------------\n");
             break;
         case CTASKS:
-            
+            sys_tasks();
             break;
         case CHELP:
             printhelps();
@@ -221,8 +227,22 @@ int parse_input(char *cmd_buf, int *nowterminal)
                 printf("\n");
                 break;
             }
-            else if (ch == 27)  // Escape
+            else if (ch == 27)  // Escape or VT100 sequences
             {
+                while ((ch = sys_getchar()))
+                {
+                    if (ch == -1) continue;
+                    if (ch == '[')
+                    {
+                        while ((ch = sys_getchar()))
+                        {
+                            if (ch == -1) continue;
+                            break;
+                        }
+                        break;
+                    }
+                    break;
+                }
                 pos = 0;
                 cmd_buf[0] = '\0';
                 printf("\n^[Escape] Cancelled\n");

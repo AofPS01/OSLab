@@ -3,14 +3,17 @@
 #include <os/sched.h>
 #include <os/time.h>
 #include <os/mm.h>
+#include <os/string.h>
 #include <os/kernel.h>
 #include <os/task.h>
 #include <os/loader.h>
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
+#include <csr.h>
 
 pcb_t pcb[NUM_MAX_TASK];
+int pcb_used[NUM_MAX_TASK] = {1}; // 0-unused/zombie, 1-used
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
 // 这个是kernel使用的进程，所以为0
 pcb_t pid0_pcb = {
@@ -32,9 +35,94 @@ const char *status_str[] = {
     "BLOCKED",
     "RUNNING",
     "READY",
-    "EXITED",
+    "ZOMBIE",
     "UNUSED"
 };
+
+void init_pcb_stack(
+    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
+    pcb_t *pcb, int argc, char **argv)
+{
+    // [p3-task1] 保存 PCB 中的内核栈和用户栈的基址，以便实现资源回收
+    pcb->kernel_stack_base = kernel_stack;
+    pcb->user_stack_base = user_stack;
+    /* TODO: [p2-task3] initialization of registers on kernel stack
+     * HINT: sp, ra, sepc, sstatus
+     * NOTE: To run the task in user mode, you should set corresponding bits
+     *     of sstatus(SPP, SPIE, etc.).
+     */
+
+    // 在当前任务的内核栈栈顶，为 特权切换 时所需的 寄存器上下文 及 指示寄存器 分配空间
+    regs_context_t *pt_regs =
+        (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
+    ptr_t sp = user_stack;
+    memset(pt_regs, 0, sizeof(regs_context_t)); // 清空特权切换寄存器上下文
+    // 首先，对于int main(int argc, char **argv)，argc存放在a0中，argv存放在a1中
+    // 其次，由于需要拷贝数据到用户栈中，所以需要在用户栈中为argv分配空间
+    // 即sp里面只存拷贝来的数据
+    // 结构是（地址从高到低）：NULL + argv[argc-1] + ... + argv[0] + 依次拷贝字符串
+    printl("argc = %d\n", argc);
+    if (argc)   // 有参数需要传递
+    {
+        sp -= sizeof(ptr_t) * (argc + 1); // argv数组空间
+        ptr_t argv_base = sp;
+        for (int i = 0; i < argc; i++)
+        {
+            printl("argv[%d] = %s\n", i, argv[i]);
+            sp -= strlen(argv[i]) + 1; // 字符串空间
+            strcpy((char *)sp, argv[i]); // 拷贝字符串到用户栈
+            *((ptr_t *)argv_base + i) = sp; // 设置argv[i]
+        }
+        *((ptr_t *)argv_base + argc) = 0; // argv[argc] = NULL
+        while (sp % 16) sp--; // 栈 16 字节对齐(128 bits)
+        pt_regs->regs[10]   = (reg_t) argc;                 // 设置 a0 为 argc
+        pt_regs->regs[11]   = (reg_t) argv_base;            // 设置 a1 为 argv
+    }
+    pt_regs->regs[2]    = (reg_t) sp;                   // 设置 sp 为用户栈指针
+    pt_regs->regs[4]    = (reg_t) pcb;                  // tp 指向当前进程 PCB
+    pt_regs->sepc       = (reg_t) entry_point;          // 设置程序入口地址
+    pt_regs->sstatus    = (reg_t) (SR_SPIE & ~SR_SPP);  // 设置 sstatus，启用用户态中断
+    //（1）SPP表明进入S态之前的模式：当之前为user模式，则为0，其他为1
+    //（2）SIE使能S态的全局中断。为0时S态的中断不发生；
+    //     当运行在U态，SIE中的值被忽略，S态中断使能总被允许；
+    //     可以通过sie寄存器关闭S态的独立中断源
+    //（3）SPIE记录进入S态之前的中断使能情况
+    /* TODO: [p2-task1] set sp to simulate just returning from switch_to
+     * NOTE: you should prepare a stack, and push some values to
+     * simulate a callee-saved context.
+     */
+    
+    // 紧挨着寄存器上下文存储任务切换上下文（内核态使用，存储callee-saved寄存器）
+    switchto_context_t *pt_switchto =
+        (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
+    
+    memset(pt_switchto, 0, sizeof(switchto_context_t)); // 清空任务切换上下文
+    pt_switchto->regs[0] = (reg_t) ret_from_exception;  // 设置返回地址为异常处理返回点
+    pt_switchto->regs[1] = (reg_t) pt_switchto;         // 设置栈指针指向寄存器上下文
+
+    /* 初始化 PCB */
+    pcb->kernel_sp  = (reg_t) pt_switchto;  // 设置内核栈指针指向任务切换上下文
+    pcb->user_sp    = (reg_t) sp;   // 设置用户栈指针指向用户栈顶
+}
+
+pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv)
+{
+    pcb_used[i] = 1;
+    pcb[i].pid = process_id++;
+    pcb[i].status = TASK_READY;
+    init_pcb_stack(
+        allocKernelPage(1) + PAGE_SIZE,
+        allocUserPage(1) + PAGE_SIZE,
+        entry, 
+        pcb + i,
+        argc, argv
+    );
+    INIT_LIST_HEAD(&pcb[i].list);
+    INIT_LIST_HEAD(&pcb[i].wait_list);
+    list_add_tail(&pcb[i].list, &ready_queue);
+    printl("> [EXEC] Load task %s, entry point = 0x%x, pid = %d\n", name, entry, pcb[i].pid);
+    return pcb[i].pid;
+}
 
 void do_scheduler(void)
 {
@@ -46,20 +134,39 @@ void do_scheduler(void)
     pcb_t *prev = current_running;
     // TODO: [p2-task1] Modify the current_running pointer.
     list_node_t *next_node;
-    if(prev->status==TASK_RUNNING)  // 处理主动中断的情况
+    if (prev->status == TASK_RUNNING)  // 主动轮转，防止一个进程一直运行
     {
-        list_add_tail(&prev->list, &ready_queue);   // 轮转式调度
-        prev->status = TASK_READY;
+        prev->status = TASK_READY;                // 先更新状态
+        list_add_tail(&prev->list, &ready_queue); // 再加入就绪队列
     }
-    if(list_empty(&ready_queue))
+
+    if (list_empty(&ready_queue))
     {
-        do_scheduler(); // nothing to do 
-        return;
+        /* 没有就绪任务：如果 prev 仍为可运行（刚被放回 ready），直接返回继续运行；
+         * 否则切换到 pid0（idle）以保持系统稳定。避免递归调用 do_scheduler。
+         */
+        if (prev->status == TASK_READY) {
+            return; /* prev 是唯一可运行任务，继续执行 */
+        }
+        /* prev 不是可运行的（可能 BLOCKED/EXITED），尝试切换到 shell（pcb[1]）
+         * 如果 shell 不存在或不可用则回退到 pid0（idle）。
+         */
+        // if (1 < NUM_MAX_TASK && pcb[1].status != TASK_UNUSED && &pcb[1] != prev) {
+        //     pcb_t *shell = &pcb[1];
+        //     shell->status = TASK_RUNNING;
+        //     current_running = shell;
+        //     switch_to(prev, shell);
+        // } else if (&pid0_pcb != prev) {
+        //     pcb_t *idle = &pcb[0];
+        //     idle->status = TASK_RUNNING;
+        //     current_running = idle;
+        //     switch_to(prev, idle);
+        // }
+        // return;
+        do_scheduler();
     }
-    else
-    {
-        next_node = list_pop(&ready_queue);
-    }
+
+    next_node = list_pop(&ready_queue);
     current_running = list_entry(next_node, pcb_t, list);
     current_running->status = TASK_RUNNING;
 
@@ -92,7 +199,6 @@ int isinit = 1;
 //     int ts = flights[current_running->pid].timeslice;
 //     if (ts <= 0 || current_running->pid <= 0 || current_running->pid >= NUM_MAX_TASK) ts = 1;
 //     bios_set_timer(get_ticks() + TIMER_INTERVAL * ts);
-
 //     switch_to(prev, current_running);
 // }
 
@@ -194,7 +300,7 @@ void get_proper_task(list_head *rdq)
         list_for_each_entry(p, rdq, list) {
             if (p->pid == correspid) {
                 /* 把 p->list 从队列中摘下并加到头部（list_add = add at head） */
-                list_delete_entry(&p->list);
+                list_delete(&p->list);
                 list_add_head(&p->list, rdq); /* list_add 插入在 rdq head 之后，成为队首 */
                 break;
             }
@@ -206,7 +312,23 @@ void get_proper_task(list_head *rdq)
 // [p3-task1] syscall related.
 pid_t do_exec(char *name, int argc, char **argv)
 {
-    return 0;
+    ptr_t entry = load_task_img(name);
+    if (!entry)
+    {
+        printl("Error: load task image %s failed!\n", name);
+        return 0;
+    }
+    // find a free pcb (scan from 1..NUM_MAX_TASK-1)
+    int i;
+    for (i = 1; i < NUM_MAX_TASK; i++) {
+        if (!pcb_used[i]) break;
+    }
+    if (i == NUM_MAX_TASK) {
+        printl("Error: no free pcb for new task %s!\n", name);
+        return 0;
+    }
+    if (argv[argc - 1][0] == '&' && argv[argc - 1][1] == '\0') argc--; // remove '&' from argv
+    return initpcb(i, entry, name, argc, argv);
 }
 
 void do_exit()
@@ -215,22 +337,80 @@ void do_exit()
     do_scheduler();
 }
 
-int do_kill(pid_t pid)
+int do_kill(pid_t pid)  // 杀死进程即为将其状态设为 ZOMBIE 并从就绪队列中删除
 {
+    // 杀死进程并回收资源   // 回收内存暂时无法做到，待虚拟内存实现后再做
+    for(int i = 1; i < process_id; i++)
+    {
+        if (pcb[i].status != TASK_UNUSED)
+        {
+            if (pcb[i].pid == pid)
+            {
+                pcb[i].status = TASK_ZOMBIE;
+                list_delete(&pcb[i].list);  // 将其从就绪队列中删除
+
+                // wakeup all the node blocked on wait_list
+                list_node_t *node;
+                while ((node = list_pop(&pcb[i].wait_list)))
+                {
+                    do_unblock(node);
+                }
+                return 1;   // success
+            }
+        }
+    }
     return 0;
 }
 
 int do_waitpid(pid_t pid)
 {
+    for (int i = 1; i < process_id; i++) {
+        if (pcb[i].status == TASK_UNUSED) continue;
+        if (pcb[i].pid != pid) continue;
+
+        /* If child is not yet a zombie, block current process on child's wait_list. */
+        while (pcb[i].status != TASK_ZOMBIE) {
+            printl("Now pid is %d, current_running pid is %d\n", pid, current_running->pid);
+            do_block(&current_running->list, &pcb[i].wait_list);
+            /* when unblocked, re-check status */
+        }
+
+        /* Child is ZOMBIE: perform cleanup and free PCB slot */
+        pcb[i].status = TASK_UNUSED;
+        pcb_used[i] = 0;
+        return pid;
+    }
     return 0;
 }
 
 void do_process_show()
 {
-
+    printk("[Process Table]\n");
+    for(int i = 0; i < process_id; i++)
+    {
+        if (pcb[i].status != TASK_UNUSED)
+        {
+            printk("[%02d]  PID : %02d  STATUS : %s\n", i, pcb[i].pid, status_str[pcb[i].status]);
+        }
+    }
+    printk("Current Ready Queue: ");
+    list_node_t* node;
+    list_for_each(node, &ready_queue)
+    {
+        printk("%d ", list_entry(node, pcb_t, list)->pid);
+    }
+    printk("\n");
 }
 
 pid_t do_getpid()
 {
     return current_running->pid;
+}
+
+void print_task_info()
+{
+    printk("TaskID   Name\n");
+    int tasknum = *(int *)(TASK_INFO_STORE_ADDR + 4);
+    for (int i = 0; i < tasknum; i++)
+        printk("  %2d     %s\n", i, tasks[i].task_name);
 }

@@ -154,6 +154,11 @@ pid_t sys_getpid(void)
     return invoke_syscall(SYSCALL_GETPID, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
+void sys_tasks(void)
+{
+    invoke_syscall(SYSCALL_TASKS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
 int  sys_getchar(void)
 {
     /* TODO: [p3-task1] call invoke_syscall to implement sys_getchar */

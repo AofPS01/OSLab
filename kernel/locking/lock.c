@@ -10,56 +10,56 @@ void init_locks(void)
     /* TODO: [p2-task2] initialize mlocks */
     for (int i = 0; i < LOCK_NUM; i++)
     {
-        mlocks[i].lock.status = UNLOCKED;    // 初始化为解锁状态
+        spin_lock_init(&mlocks[i].lock);    // 初始化为解锁状态，使用原子操作
         INIT_LIST_HEAD(&mlocks[i].block_queue); // 初始化等待队列
+        mlocks[i].key = -1; /* -1 表示未分配 */
     }
 }
 
 void spin_lock_init(spin_lock_t *lock)
 {
     /* TODO: [p2-task2] initialize spin lock */
-    lock->status = UNLOCKED;    // 默认解锁
+    atomic_swap(UNLOCKED, (ptr_t)&lock->status);    // 默认解锁，使用原子操作
 }
 
 int spin_lock_try_acquire(spin_lock_t *lock)
 {
     /* TODO: [p2-task2] try to acquire spin lock */
     // 旧值为 UNLOCKED 则改为 LOCKED，并返回 true，否则返回 false
-    return atomic_cmpxchg(UNLOCKED, LOCKED, (ptr_t)&lock->status) == UNLOCKED;
+    return atomic_swap(LOCKED, (ptr_t)&lock->status) == UNLOCKED;
 }
 
 void spin_lock_acquire(spin_lock_t *lock)
 {
     /* TODO: [p2-task2] acquire spin lock */
-    while (!spin_lock_try_acquire(lock));   // 自旋等待
+    while (atomic_swap(LOCKED, (ptr_t)&lock->status));   // 自旋等待
 }
 
 void spin_lock_release(spin_lock_t *lock)
 {
     /* TODO: [p2-task2] release spin lock */
-    lock->status = UNLOCKED;
+    atomic_swap(UNLOCKED, (ptr_t)&lock->status);
 }
 
 int do_mutex_lock_init(int key)
 {
     /* TODO: [p2-task2] initialize mutex lock */
-    // 遍历锁数组，检查是否已有相同 key 的锁
-    for (int i = 0; i < LOCK_NUM; i++)
-    {
-        if (mlocks[i].key == key)
-        {
+    // 如果已有相同 key 的锁，直接返回其索引
+    for (int i = 0; i < LOCK_NUM; i++) {
+        if (mlocks[i].key == key) {
             return i; // 返回已有锁的索引
         }
     }
 
-    // 找到一个空闲的锁
-    for (int i = 0; i < LOCK_NUM; i++)
-    {
-        if (mlocks[i].lock.status == UNLOCKED && list_empty(&mlocks[i].block_queue))
-        {
-            mlocks[i].key = key;               // 设置锁的 key
-            mlocks[i].lock.status = UNLOCKED;       // 初始化为未占用状态
-            INIT_LIST_HEAD(&mlocks[i].block_queue); // 初始化等待队列
+    // 否则找到一个未分配的锁槽（key == -1）并分配
+    for (int i = 0; i < LOCK_NUM; i++) {
+        if (mlocks[i].key == -1) {              // 保证锁不相同
+            mlocks[i].key = key;                // 设置锁的 key
+            /* 确保等待队列已初始化（通常在 init_locks 已完成） */
+            INIT_LIST_HEAD(&mlocks[i].block_queue);
+            /* 保证锁处于 UNLOCKED 状态 */
+            atomic_swap(UNLOCKED, (ptr_t)&mlocks[i].lock.status);
+            mlocks[i].lock.status = UNLOCKED;
             return i; // 返回锁的索引
         }
     }
@@ -75,11 +75,17 @@ void do_mutex_lock_acquire(int mlock_idx)
 
     mutex_lock_t *lock = &mlocks[mlock_idx];
 
-    // 尝试获取锁
-    if (atomic_cmpxchg(UNLOCKED, LOCKED, (ptr_t)&lock->lock.status) == UNLOCKED)
-        return; // 成功获取锁
-    // 获取锁失败，阻塞当前任务
-    do_block(&current_running->list, &lock->block_queue);
+    /* 尝试获取锁：如果失败则将自己加入等待队列并阻塞，唤醒后重试 */
+    while (1) {
+        if (atomic_swap(LOCKED, (ptr_t)&lock->lock.status) == UNLOCKED) {
+            /* 成功获得锁 */
+            return;
+        }
+
+        /* 未能获得锁：把当前 PCB 加入等待队列并阻塞，阻塞后会被调度器切换出 */
+        do_block(&current_running->list, &lock->block_queue);
+        /* 被唤醒后循环重试获取锁 */
+    }
 }
 
 void do_mutex_lock_release(int mlock_idx)
@@ -89,15 +95,57 @@ void do_mutex_lock_release(int mlock_idx)
         return; // 错误的锁索引
     mutex_lock_t *lock = &mlocks[mlock_idx];
 
-    if (!list_empty(&lock->block_queue))
-    {
-        // 有等待任务，唤醒一个
+    /* 释放锁：先将状态置为 UNLOCKED，再唤醒等待队列中的一个任务（如果有）。
+     * 这样被唤醒的任务在重试时可以竞争获取锁。
+     */
+    atomic_swap(UNLOCKED, (ptr_t)&lock->lock.status);
+
+    if (!list_empty(&lock->block_queue)) {
+        /* 唤醒队列中的一个任务 */
         list_node_t *node_to_be_unblocked = list_pop(&lock->block_queue);
         do_unblock(node_to_be_unblocked);
     }
-    else
-    {
-        // 没有等待任务，释放锁
-        lock->lock.status = UNLOCKED;
+    else {
+        lock->key = -1; // 如果没有等待者，重置锁为未分配状态
     }
+}
+
+/*
+ * Destroy/unbind a mutex lock slot identified by index.
+ * Behavior:
+ *  - If the lock is currently unlocked and there are no waiters, the slot
+ *    will be marked unused (key = -1) and function returns 0.
+ *  - Otherwise the function returns -1 (cannot destroy while held or has waiters).
+ * Note: This implementation uses the mutex's internal spin_lock for brief
+ *       protection of metadata; it does not forcibly wake or kill waiters.
+ */
+int do_mutex_lock_destroy(int mlock_idx)
+{
+    if (mlock_idx < 0 || mlock_idx >= LOCK_NUM)
+        return -1;
+
+    mutex_lock_t *lock = &mlocks[mlock_idx];
+
+    /* Try to acquire the internal spin to inspect state safely. If someone
+     * holds the lock, try_acquire will fail and we return error.
+     */
+    if (!spin_lock_try_acquire(&lock->lock)) {
+        return -1; /* lock is held by someone */
+    }
+
+    /* If there are waiters, do not destroy */
+    if (!list_empty(&lock->block_queue)) {
+        spin_lock_release(&lock->lock);
+        return -1;
+    }
+
+    /* Safe to unbind */
+    lock->key = -1;
+
+    /* ensure lock status is unlocked (it should be, since try_acquire succeeded)
+     * release the spin protection
+     */
+    spin_lock_release(&lock->lock);
+
+    return 0;
 }

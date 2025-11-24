@@ -117,10 +117,11 @@ static inline void list_add_tail(list_head *new, list_head *head)
 }
 
 // 从链表中删除一个节点（注意：仅从链表中移除节点，不释放分配的内存）
-static inline void list_delete_entry(list_head *entry)
+static inline void list_delete(list_head *entry)
 {
     entry->next->prev = entry->prev;
     entry->prev->next = entry->next;
+    entry->next = entry->prev = entry;
 }
 
 static inline list_head *list_pop(list_head *head)
@@ -128,8 +129,7 @@ static inline list_head *list_pop(list_head *head)
     if (list_empty(head))
         return NULL;
     list_head *first = head->next;
-    list_delete_entry(first);
-    first->next = first->prev = first;
+    list_delete(first);
     return first;
 }
 

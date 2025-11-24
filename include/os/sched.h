@@ -56,12 +56,36 @@ typedef struct switchto_context
 } switchto_context_t;
 
 typedef enum {
+    /* TASK_BLOCKED: 进程被阻塞，正在等待某个事件或资源（例如等待 I/O、sleep、锁等）。
+     *              不在就绪队列中，等待被唤醒后变为 TASK_READY。
+     */
     TASK_BLOCKED,
+
+    /* TASK_RUNNING: 当前正在 CPU 上运行的进程。由 `current_running` 指向。
+     *               运行期间可能被抢占回到 TASK_READY，或因等待而变为 TASK_BLOCKED，
+     *               或正常退出变为 TASK_ZOMBIE。
+     */
     TASK_RUNNING,
+
+    /* TASK_READY: 已准备好运行的进程，位于 `ready_queue` 中，等待调度器选中运行。
+     */
     TASK_READY,
-    TASK_EXITED,
+
+    /* TASK_ZOMBIE: 进程已退出至僵尸态），保留退出信息等待父进程回收。
+     *             与 TASK_UNUSED 区分：ZOMBIE 表示曾被占用且可能被父进程查询或回收。
+     */
+    TASK_ZOMBIE,
+
+    /* TASK_UNUSED: PCB 槽未被使用，处于可分配状态。分配新进程时可直接使用该槽。
+     */
     TASK_UNUSED
 } task_status_t;
+
+/* 常见状态转换示例：
+ *  - READY -> RUNNING -> (BLOCKED | READY | ZOMBIE)
+ *  - RUNNING -> BLOCKED -> READY
+ *  - RUNNING -> ZOMBIE -> UNUSED （经父进程 wait 回收后）
+ */
 
 /* Process Control Block */
 typedef struct pcb
@@ -80,7 +104,7 @@ typedef struct pcb
     /* process id */
     pid_t pid;
 
-    /* BLOCK | READY | RUNNING | EXITED */
+    /* BLOCK | READY | RUNNING | ZOMBIE */
     task_status_t status;
 
     /* cursor position */
@@ -112,10 +136,14 @@ register pcb_t * current_running asm("tp");
 extern pid_t process_id;
 
 extern pcb_t pcb[NUM_MAX_TASK];
+extern int pcb_used[NUM_MAX_TASK];
 extern pcb_t pid0_pcb;
 extern const ptr_t pid0_stack;
 
 extern void switch_to(pcb_t *prev, pcb_t *next);
+extern pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv);
+extern void ret_from_exception();
+
 void do_scheduler(void);
 void do_sleep(uint32_t);
 
@@ -137,6 +165,7 @@ extern int do_kill(pid_t pid);
 extern int do_waitpid(pid_t pid);
 extern void do_process_show();
 extern pid_t do_getpid();
+extern void print_task_info(void);
 /************************************************************/
 
 #endif

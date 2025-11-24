@@ -18,11 +18,6 @@
 #include <type.h>
 #include <csr.h>
 
-#define TASK_MEM_ENTRY (TASK_MEM_BASE + TASK_SIZE * TASK_MAXNUM)    // 0x52100000
-#define TASK_INFO_STORE_ADDR 0x502001f4
-
-extern void ret_from_exception();
-
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 
@@ -71,47 +66,6 @@ static void init_task_info()    // only read task list
 }
 
 /************************************************************/
-static void init_pcb_stack(
-    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
-    pcb_t *pcb)
-{
-     /* TODO: [p2-task3] initialization of registers on kernel stack
-      * HINT: sp, ra, sepc, sstatus
-      * NOTE: To run the task in user mode, you should set corresponding bits
-      *     of sstatus(SPP, SPIE, etc.).
-      */
-    // 在当前任务的内核栈栈顶，为 特权切换 时所需的 寄存器上下文 及 指示寄存器 分配空间
-    regs_context_t *pt_regs =
-        (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
-
-    memset(pt_regs, 0, sizeof(regs_context_t)); // 清空特权切换寄存器上下文
-    pt_regs->regs[2]    = (reg_t) user_stack;           // 设置 sp 为用户栈指针
-    pt_regs->regs[4]    = (reg_t) pcb;                  // tp 指向当前进程 PCB
-    pt_regs->sepc       = (reg_t) entry_point;          // 设置程序入口地址
-    pt_regs->sstatus    = (reg_t) (SR_SPIE & ~SR_SPP);  // 设置 sstatus，启用用户态中断
-    //（1）SPP表明进入S态之前的模式：当之前为user模式，则为0，其他为1
-    //（2）SIE使能S态的全局中断。为0时S态的中断不发生；
-    //     当运行在U态，SIE中的值被忽略，S态中断使能总被允许；
-    //     可以通过sie寄存器关闭S态的独立中断源
-    //（3）SPIE记录进入S态之前的中断使能情况
-
-    /* TODO: [p2-task1] set sp to simulate just returning from switch_to
-     * NOTE: you should prepare a stack, and push some values to
-     * simulate a callee-saved context.
-     */
-    // 紧挨着寄存器上下文存储任务切换上下文（内核态使用，存储callee-saved寄存器）
-    switchto_context_t *pt_switchto =
-        (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
-    
-    memset(pt_switchto, 0, sizeof(switchto_context_t)); // 清空任务切换上下文
-    pt_switchto->regs[0] = (reg_t) ret_from_exception;  // 设置返回地址为异常处理返回点
-    pt_switchto->regs[1] = (reg_t) pt_switchto;         // 设置栈指针指向寄存器上下文
-
-    /* 初始化 PCB */
-    pcb->kernel_sp  = (reg_t) pt_switchto;  // 设置内核栈指针指向任务切换上下文
-    pcb->user_sp    = (reg_t) user_stack;   // 设置用户栈指针指向用户栈顶
-}
-
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
@@ -121,17 +75,8 @@ static void init_pcb(void)
     char needed_task_name[][32] = {"shell"};
     int entry;
     for (int i = 1; i <= sizeof(needed_task_name) / 32; i++){
-        pcb[i].pid = process_id++;
-        pcb[i].status = TASK_READY;
         entry = load_task_img(needed_task_name[i - 1]);
-        printl("> [INIT] Load task %s, entry point = 0x%x\n", needed_task_name[i - 1], entry);
-        init_pcb_stack(
-            allocKernelPage(1) + PAGE_SIZE,
-            allocUserPage(1) + PAGE_SIZE,
-            entry, 
-            pcb + i
-        );
-        list_add_tail(&pcb[i].list, &ready_queue);
+        initpcb(i, entry, needed_task_name[i - 1], 0, NULL);
     }
     printl("> [INIT] PCB initialization completed.\n");
     printl("Ready queue:");
@@ -143,11 +88,12 @@ static void init_pcb(void)
     }
     printl("\n");
     pcb[0] = pid0_pcb;
+    INIT_LIST_HEAD(&pcb[0].wait_list);
+    INIT_LIST_HEAD(&pcb[0].list);
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
     asm volatile("mv tp, %0" : :"r"(pcb));  // 设置当前运行的 PCB 为 pid0_pcb
-    current_running->status = TASK_BLOCKED; // to stop pcb0 from being pushed into ready_queue
-
+    current_running->status = TASK_UNUSED;  // to stop pcb0 from being pushed into ready_queue
 }
 
 static void init_syscall(void)
@@ -174,6 +120,7 @@ static void init_syscall(void)
     syscall[SYSCALL_GETPID]             = (long (*)())do_getpid;
     syscall[SYSCALL_READCH]             = (long (*)())port_read_ch; // not use "bios_getchar" because it comes from jmptab
     syscall[SYSCALL_CLEAR]              = (long (*)())screen_clear;
+    syscall[SYSCALL_TASKS]              = (long (*)())print_task_info;
 }
 /************************************************************/
 

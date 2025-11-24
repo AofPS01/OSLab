@@ -59,6 +59,7 @@ void spin_lock_release(spin_lock_t *lock);
 int do_mutex_lock_init(int key);
 void do_mutex_lock_acquire(int mlock_idx);
 void do_mutex_lock_release(int mlock_idx);
+int do_mutex_lock_destroy(int mlock_idx);
 
 /************************************************************/
 typedef struct barrier
