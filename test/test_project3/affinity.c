@@ -2,7 +2,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <assert.h>
-#include <string.h>
+// #include <string.h> // for not used warning
 #define INTEGER_TEST_NUM 5
 #define BUF_LEN 20
 
@@ -15,7 +15,7 @@ int main(int argc, char *argv[])
     srand(42);
     sys_move_cursor(1, 1);
     printf("start test cpu affinity, pids = {");
-    int single_core_result = 0;
+    // int single_core_result = 0; // not used warning
 
     pid_t pids[INTEGER_TEST_NUM] = {0};
     for (int i = 0; i < INTEGER_TEST_NUM; ++i) {

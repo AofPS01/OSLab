@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 #include <unistd.h>
-#include <stdlib.h>
+#include <stdlib.h> // used for rand()
 
 #define MAX_MBOX_LENGTH (64)
 
@@ -14,7 +14,7 @@ typedef struct MsgHeader
     pid_t sender;
 } MsgHeader_t;
 
-uint32_t adler32(char *data, size_t len);
+uint32_t adler32(const char *data, size_t len);
 void generateRandomString(char* buf, int len);
 
 
