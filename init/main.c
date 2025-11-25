@@ -14,7 +14,7 @@
 #include <sys/syscall.h>
 #include <screen.h>
 #include <printk.h>
-#include <assert.h>
+// #include <assert.h> // for not used warning
 #include <type.h>
 #include <csr.h>
 
@@ -120,6 +120,18 @@ static void init_syscall(void)
     syscall[SYSCALL_GETPID]             = (long (*)())do_getpid;
     syscall[SYSCALL_READCH]             = (long (*)())port_read_ch; // not use "bios_getchar" because it comes from jmptab
     syscall[SYSCALL_CLEAR]              = (long (*)())screen_clear;
+    syscall[SYSCALL_BARR_INIT]          = (long (*)())do_barrier_init;
+    syscall[SYSCALL_BARR_WAIT]          = (long (*)())do_barrier_wait;
+    syscall[SYSCALL_BARR_DESTROY]       = (long (*)())do_barrier_destroy;
+    syscall[SYSCALL_COND_INIT]          = (long (*)())do_condition_init;
+    syscall[SYSCALL_COND_WAIT]          = (long (*)())do_condition_wait;
+    syscall[SYSCALL_COND_SIGNAL]        = (long (*)())do_condition_signal;
+    syscall[SYSCALL_COND_BROADCAST]     = (long (*)())do_condition_broadcast;
+    syscall[SYSCALL_COND_DESTROY]       = (long (*)())do_condition_destroy;
+    syscall[SYSCALL_MBOX_OPEN]          = (long (*)())do_mbox_open;
+    syscall[SYSCALL_MBOX_CLOSE]         = (long (*)())do_mbox_close;
+    syscall[SYSCALL_MBOX_SEND]          = (long (*)())do_mbox_send;
+    syscall[SYSCALL_MBOX_RECV]          = (long (*)())do_mbox_recv;
     syscall[SYSCALL_TASKS]              = (long (*)())print_task_info;
 }
 /************************************************************/
@@ -143,6 +155,18 @@ int main()
     // Init lock mechanism o(´^｀)o
     init_locks();
     printk("> [INIT] Lock mechanism initialization succeeded.\n");
+
+    // Init barriers constructs -- [p3-task2]
+    init_barriers();
+    printk("> [INIT] Barrier variables initialized.\n");
+
+    // Init conditions constructs -- [p3-task2]
+    init_conditions();
+    printk("> [INIT] Condition variables initialized.\n");
+
+    // Init mailbox constructs -- [p3-task2]
+    init_mbox();
+    printk("> [INIT] Mailbox variables initialized.\n");
 
     // Init interrupt (^_^)
     init_exception();

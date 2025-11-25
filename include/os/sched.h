@@ -29,15 +29,15 @@
 #ifndef INCLUDE_SCHEDULER_H_
 #define INCLUDE_SCHEDULER_H_
 
-#include <type.h>
 #include <os/list.h>
+#include <os/lock.h>
+#include <type.h>
 
 #define NUM_MAX_TASK 16
 
 /* used to save register infomation */
 /* used in privillage switch from user to supervisor or opposite */
-typedef struct regs_context
-{
+typedef struct regs_context {
     /* Saved main processor registers.*/
     reg_t regs[32];
 
@@ -49,37 +49,37 @@ typedef struct regs_context
 } regs_context_t;
 
 /* used to save register infomation in switch_to, used in pcb switch @kernel state */
-typedef struct switchto_context
-{
+typedef struct switchto_context {
     /* Callee saved registers.*/
     reg_t regs[14];
 } switchto_context_t;
 
 typedef enum {
-    /* TASK_BLOCKED: 进程被阻塞，正在等待某个事件或资源（例如等待 I/O、sleep、锁等）。
-     *              不在就绪队列中，等待被唤醒后变为 TASK_READY。
+    /* TASK_UNUSED: PCB 槽未被使用，处于可分配状态。分配新进程时可直接使用该槽。
+     * 默认为此状态
      */
-    TASK_BLOCKED,
-
-    /* TASK_RUNNING: 当前正在 CPU 上运行的进程。由 `current_running` 指向。
-     *               运行期间可能被抢占回到 TASK_READY，或因等待而变为 TASK_BLOCKED，
-     *               或正常退出变为 TASK_ZOMBIE。
-     */
-    TASK_RUNNING,
-
-    /* TASK_READY: 已准备好运行的进程，位于 `ready_queue` 中，等待调度器选中运行。
-     */
-    TASK_READY,
+    TASK_UNUSED,
 
     /* TASK_ZOMBIE: 进程已退出至僵尸态），保留退出信息等待父进程回收。
      *             与 TASK_UNUSED 区分：ZOMBIE 表示曾被占用且可能被父进程查询或回收。
      */
     TASK_ZOMBIE,
 
-    /* TASK_UNUSED: PCB 槽未被使用，处于可分配状态。分配新进程时可直接使用该槽。
+    /* TASK_BLOCKED: 进程被阻塞，正在等待某个事件或资源（例如等待 I/O、sleep、锁等）。
+     *              不在就绪队列中，等待被唤醒后变为 TASK_READY。
      */
-    TASK_UNUSED
-} task_status_t;
+    TASK_BLOCKED,
+
+    /* TASK_READY: 已准备好运行的进程，位于 `ready_queue` 中，等待调度器选中运行。
+     */
+    TASK_READY,
+
+    /* TASK_RUNNING: 当前正在 CPU 上运行的进程。由 `current_running` 指向。
+     *               运行期间可能被抢占回到 TASK_READY，或因等待而变为 TASK_BLOCKED，
+     *               或正常退出变为 TASK_ZOMBIE。
+     */
+    TASK_RUNNING
+} task_status_t; // 按照对 CPU 资源的使用情况排序
 
 /* 常见状态转换示例：
  *  - READY -> RUNNING -> (BLOCKED | READY | ZOMBIE)
@@ -88,8 +88,7 @@ typedef enum {
  */
 
 /* Process Control Block */
-typedef struct pcb
-{
+typedef struct pcb {
     /* register context */
     // NOTE: this order must be preserved, which is defined in regs.h!!
     reg_t kernel_sp;
@@ -132,7 +131,7 @@ extern list_head ready_queue;
 extern list_head sleep_queue;
 
 /* current running task PCB */
-register pcb_t * current_running asm("tp");
+register pcb_t *current_running asm("tp");
 extern pid_t process_id;
 
 extern pcb_t pcb[NUM_MAX_TASK];
@@ -147,7 +146,7 @@ extern void ret_from_exception();
 void do_scheduler(void);
 void do_sleep(uint32_t);
 
-void do_block(list_node_t *, list_head *queue);
+void do_block(list_node_t *, list_head *queue, spin_lock_t *);
 void do_unblock(list_node_t *);
 
 void get_proper_task(list_head *queue);

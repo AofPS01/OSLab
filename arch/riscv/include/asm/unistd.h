@@ -16,6 +16,10 @@
 #define SYSCALL_CLEAR 24
 #define SYSCALL_GET_TIMEBASE 30
 #define SYSCALL_GET_TICK 31
+#define SYSCALL_SEMA_INIT 36
+#define SYSCALL_SEMA_UP 37
+#define SYSCALL_SEMA_DOWN 38
+#define SYSCALL_SEMA_DESTROY 39
 #define SYSCALL_LOCK_INIT 40
 #define SYSCALL_LOCK_ACQ 41
 #define SYSCALL_LOCK_RELEASE 42
@@ -32,7 +36,7 @@
 #define SYSCALL_MBOX_CLOSE 53
 #define SYSCALL_MBOX_SEND 54
 #define SYSCALL_MBOX_RECV 55
-#define SYSCALL_TASKS 94    // [p3-task1] self-defined syscall number for show tasks (like to ls command in linux)
-#define SYSCALL_SET_SCHE_WORKLOAD 95    // [p2-task5] self-defined syscall number for set_sche_workload
+#define SYSCALL_TASKS 94             // [p3-task1] self-defined syscall number for show tasks (like to ls command in linux)
+#define SYSCALL_SET_SCHE_WORKLOAD 95 // [p2-task5] self-defined syscall number for set_sche_workload
 
 #endif

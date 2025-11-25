@@ -40,8 +40,7 @@
 #include <type.h>
 
 // double-linked list
-typedef struct list_node
-{
+typedef struct list_node {
     struct list_node *next, *prev;
 } list_node_t;
 
@@ -51,18 +50,19 @@ typedef list_node_t list_head;
 #define LIST_HEAD(name) struct list_node name = {&(name), &(name)}
 
 /* TODO: [p2-task1] implement your own list API */
-#define INIT_LIST_HEAD(ptr)    \
-    do                          \
-    {                           \
-        (ptr)->next = (ptr);   \
-        (ptr)->prev = (ptr);   \
+// 初始化链表头节点
+#define INIT_LIST_HEAD(ptr)  \
+    do {                     \
+        (ptr)->next = (ptr); \
+        (ptr)->prev = (ptr); \
     } while (0)
 
+// 获取结构体成员在结构体中的偏移量
 #define offsetof(type, member) ((size_t) & ((type *)0)->member)
 
 // 获取链表节点对应的实际数据结构
 #define list_entry(ptr, type, member) \
-    ((type *)((char *)(ptr)-offsetof(type, member)))
+    ((type *)((char *)(ptr) - offsetof(type, member)))
 
 // 检查链表是否为空（仅包含一个伪链表节点）
 #define list_empty(list) ((list)->next == (list))
@@ -72,32 +72,25 @@ typedef list_node_t list_head;
     for (node = (head)->next; node != (head); node = node->next)
 
 // 安全地遍历链表节点，在遍历过程中可以添加或删除节点
-#define list_for_each_safe(node, q, head)        \
+#define list_for_each_safe(node, q, head)                     \
     for (node = (head)->next, q = node->next; node != (head); \
          node = q, q = node->next)
 
 // 遍历链表中的每个数据结构实体
-#define list_for_each_entry(pos, head, member) \
+#define list_for_each_entry(pos, head, member)                 \
     for (pos = list_entry((head)->next, typeof(*pos), member); \
-            &pos->member != (head); \
-            pos = list_entry(pos->member.next, typeof(*pos), member)) 
+         &pos->member != (head);                               \
+         pos = list_entry(pos->member.next, typeof(*pos), member))
 
 // 安全地遍历链表，在遍历过程中可以添加或删除节点
-#define list_for_each_entry_safe(pos, q, head, member) \
-    for (pos = list_entry((head)->next, typeof(*pos), member), \
-            q = list_entry(pos->member.next, typeof(*pos), member); \
-            &pos->member != (head); \
-            pos = q, q = list_entry(pos->member.next, typeof(*q), member))
-
-// 初始化链表头节点
-static inline void init_list_head(list_head *list)
-{
-    list->next = list->prev = list;
-}
+#define list_for_each_entry_safe(pos, q, head, member)          \
+    for (pos = list_entry((head)->next, typeof(*pos), member),  \
+        q = list_entry(pos->member.next, typeof(*pos), member); \
+         &pos->member != (head);                                \
+         pos = q, q = list_entry(pos->member.next, typeof(*q), member))
 
 // 在 prev 和 next 之间插入一个新节点
-static inline void list_insert(list_head *new, list_head *prev, list_head *next)
-{
+static inline void list_insert(list_head *new, list_head *prev, list_head *next) {
     next->prev = new;
     prev->next = new;
     new->next = next;
@@ -105,27 +98,24 @@ static inline void list_insert(list_head *new, list_head *prev, list_head *next)
 }
 
 // 在链表头部添加一个节点
-static inline void list_add_head(list_head *new, list_head *head)
-{
+static inline void list_add_head(list_head *new, list_head *head) {
     list_insert(new, head, head->next);
 }
 
 // 在链表尾部添加一个节点
-static inline void list_add_tail(list_head *new, list_head *head)
-{
+static inline void list_add_tail(list_head *new, list_head *head) {
     list_insert(new, head->prev, head);
 }
 
 // 从链表中删除一个节点（注意：仅从链表中移除节点，不释放分配的内存）
-static inline void list_delete(list_head *entry)
-{
+static inline void list_delete(list_head *entry) {
     entry->next->prev = entry->prev;
     entry->prev->next = entry->next;
     entry->next = entry->prev = entry;
 }
 
-static inline list_head *list_pop(list_head *head)
-{
+// 从链表头部弹出一个节点并返回该节点指针，若链表为空则返回 NULL
+static inline list_head *list_pop(list_head *head) {
     if (list_empty(head))
         return NULL;
     list_head *first = head->next;
