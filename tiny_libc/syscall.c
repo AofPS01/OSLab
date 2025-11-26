@@ -260,4 +260,10 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
     /* TODO: [p3-task2] call invoke_syscall to implement sys_mbox_recv */
     return invoke_syscall(SYSCALL_MBOX_RECV, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE);
 }
+
+int sys_taskset(int pid, int mask)
+{
+    /* [p3-task4] 实现绑核操作 */
+    return invoke_syscall(SYSCALL_TASKSET, pid, mask, IGNORE, IGNORE, IGNORE);
+}
 /************************************************************/

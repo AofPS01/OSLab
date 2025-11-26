@@ -123,4 +123,12 @@ static inline list_head *list_pop(list_head *head) {
     return first;
 }
 
+// 获取链表头部节点但不弹出，若链表为空则返回 NULL
+static inline list_head *list_top(list_head *head) {
+    if (list_empty(head))
+        return NULL;
+    list_head *first = head->next;
+    return first;
+}
+
 #endif

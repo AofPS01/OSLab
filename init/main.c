@@ -1,28 +1,27 @@
-#include <common.h>
 #include <asm.h>
 #include <asm/unistd.h>
-#include <os/loader.h>
+#include <common.h>
 #include <os/irq.h>
-#include <os/sched.h>
-#include <os/lock.h>
 #include <os/kernel.h>
-#include <os/task.h>
-#include <os/string.h>
+#include <os/loader.h>
+#include <os/lock.h>
 #include <os/mm.h>
-#include <os/time.h>
+#include <os/sched.h>
 #include <os/self.h>
-#include <sys/syscall.h>
-#include <screen.h>
+#include <os/string.h>
+#include <os/task.h>
+#include <os/time.h>
 #include <printk.h>
+#include <screen.h>
+#include <sys/syscall.h>
 // #include <assert.h> // for not used warning
-#include <type.h>
 #include <csr.h>
+#include <type.h>
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 
-static void init_jmptab(void)
-{
+static void init_jmptab(void) {
     volatile long (*(*jmptab))() = (volatile long (*(*))())KERNEL_JMPTAB_BASE;
 
     jmptab[CONSOLE_PUTSTR]  = (volatile long (*)())port_write;
@@ -45,7 +44,7 @@ static void init_jmptab(void)
     jmptab[SD_WRITE]        = (volatile long (*)())sd_write;
 }
 
-static void init_task_info()    // only read task list
+static void init_task_info() // only read task list
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
@@ -66,38 +65,24 @@ static void init_task_info()    // only read task list
 }
 
 /************************************************************/
-static void init_pcb(void)
-{
+static void init_pcb(void) {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    // char needed_task_name[][32] = {"fly1", "fly2", "fly3", "fly4", "fly5"}; // [p2-task5]
-    // char needed_task_name[][32] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};  // [p2-task4]
-    // char needed_task_name[][32] = {"print1", "print2"};
     char needed_task_name[][32] = {"shell"};
     int entry;
-    for (int i = 1; i <= sizeof(needed_task_name) / 32; i++){
+    for (int i = 1; i <= sizeof(needed_task_name) / 32; i++) {
         entry = load_task_img(needed_task_name[i - 1]);
         initpcb(i, entry, needed_task_name[i - 1], 0, NULL);
     }
-    printl("> [INIT] PCB initialization completed.\n");
-    printl("Ready queue:");
-    list_node_t* node;
-    list_for_each(node, &ready_queue)
-    {
-        pcb_t* p = list_entry(node, pcb_t, list);
-        printl("%d ", p->pid);
-    }
-    printl("\n");
     pcb[0] = pid0_pcb;
     INIT_LIST_HEAD(&pcb[0].wait_list);
     INIT_LIST_HEAD(&pcb[0].list);
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
-    asm volatile("mv tp, %0" : :"r"(pcb));  // 设置当前运行的 PCB 为 pid0_pcb
+    asm volatile("mv tp, %0" : : "r"(pcb)); // 设置当前运行的 PCB 为 pid0_pcb
     current_running->status = TASK_UNUSED;  // to stop pcb0 from being pushed into ready_queue
 }
 
-static void init_syscall(void)
-{
+static void init_syscall(void) {
     // TODO: [p2-task3] initialize system call table.
     syscall[SYSCALL_SLEEP]              = (long (*)())do_sleep;
     syscall[SYSCALL_YIELD]              = (long (*)())do_scheduler;
@@ -136,8 +121,7 @@ static void init_syscall(void)
 }
 /************************************************************/
 
-int main()
-{
+int main() {
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
 
@@ -182,13 +166,12 @@ int main()
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
-    bios_set_timer(get_ticks() + TIMER_INTERVAL);   // 默认设置定时器为下一次时间中断，需要设置，不然上板测试 [p2-t5] 时无响应
-    enable_interrupt();                             // 全局开启中断(设置SSTATUS寄存器的SIE位)
+    bios_set_timer(get_ticks() + TIMER_INTERVAL); // 默认设置定时器为下一次时间中断，需要设置，不然上板测试 [p2-t5] 时无响应
+    enable_interrupt();                           // 全局开启中断(设置SSTATUS寄存器的SIE位)
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
-    while (1)
-    {
+    while (1) {
         // If you do non-preemptive scheduling, it's used to surrender control
         // do_scheduler();
         // If you do preemptive scheduling, they're used to enable CSR_SIE and wfi

@@ -4,6 +4,7 @@
 #include <os/lock.h>
 #include <os/mm.h>
 #include <os/sched.h>
+#include <os/smp.h>
 #include <os/string.h>
 #include <os/task.h>
 #include <os/time.h>
@@ -12,6 +13,7 @@
 // #include <assert.h> // for not used warning
 #include <csr.h>
 
+pcb_t *cur_running_hart[NR_CPUS];
 pcb_t pcb[NUM_MAX_TASK];
 int pcb_used[NUM_MAX_TASK] = {1}; // 0-unused/zombie, 1-used
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
@@ -26,15 +28,15 @@ LIST_HEAD(ready_queue);
 // sleep queue to be blocked in
 LIST_HEAD(sleep_queue);
 
-/* global process id */
+/* global process id allocate */
 // 这个是用来给各个进程分配pid的，全局唯一，从1开始
 pid_t process_id = 1;
 
 const char *status_str[] = {
-    "UNUSED",
-    "ZOMBIE",
+    "UNUSED ",
+    "ZOMBIE ",
     "BLOCKED",
-    "READY",
+    "READY  ",
     "RUNNING"};
 
 void init_pcb_stack(
@@ -374,6 +376,34 @@ int do_waitpid(pid_t pid) {
     return 0;
 }
 
+static int ltoa(long num, char *str, int len, int base) {
+    long sum = num;
+    int i = 0;
+    int digit;
+
+    if (len == 0)
+        return -1;
+
+    do {
+        digit = sum % base;
+
+        if (digit < 0xA)
+            str[i++] = '0' + digit;
+        else
+            str[i++] = 'A' + digit - 0xA;
+
+        sum /= base;
+    } while (sum && (i < (len - 1)));
+
+    if (i == (len - 1) && sum)
+        return -1;
+
+    str[i] = '\0';
+    strrev(str);
+
+    return 0;
+}
+
 void do_process_show() {
     // have bug: i 不再表示 pid
     printk("[Process Table]\n");
@@ -399,4 +429,10 @@ void print_task_info() {
     int tasknum = *(int *)(TASK_INFO_STORE_ADDR + 4);
     for (int i = 0; i < tasknum; i++)
         printk("  %2d     %s\n", i, tasks[i].task_name);
+}
+
+int do_taskset(int pid, int mask) {
+    // 实现绑核操作
+
+    return 0;
 }

@@ -56,4 +56,6 @@ int sys_mbox_send(int mbox_idx, void *msg, int msg_length);
 int sys_mbox_recv(int mbox_idx, void *msg, int msg_length);
 /************************************************************/
 
+int sys_taskset(int pid, int mask); // [p3-task4] self-defined syscall for taskset command
+
 #endif

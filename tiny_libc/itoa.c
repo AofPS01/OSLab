@@ -26,67 +26,63 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+// #include <ctype.h> // 注释掉，因为warning
 #include <stdlib.h>
 #include <string.h>
-// #include <ctype.h>	// 注释掉，因为warning
 
-int itoa(int num, char* str, int len, int base)
-{
-	int sum = num;
-	int i = 0;
-	int digit;
+int itoa(int num, char *str, int len, int base) {
+    int sum = num;
+    int i = 0;
+    int digit;
 
-	if (len == 0)
-		return -1;
+    if (len == 0)
+        return -1;
 
-	do
-	{
-		digit = sum % base;
+    do {
+        digit = sum % base;
 
-		if (digit < 0xA)
-			str[i++] = '0' + digit;
-		else
-			str[i++] = 'A' + digit - 0xA;
+        if (digit < 0xA)
+            str[i++] = '0' + digit;
+        else
+            str[i++] = 'A' + digit - 0xA;
 
-		sum /= base;
-	} while (sum && (i < (len - 1)));
+        sum /= base;
+    } while (sum && (i < (len - 1)));
 
-	if (i == (len - 1) && sum)
-		return -1;
+    if (i == (len - 1) && sum)
+        return -1;
 
-	str[i] = '\0';
-	strrev(str);
+    str[i] = '\0';
+    strrev(str);
 
-	return 0;
+    return 0;
 }
 
 // long to ascii
-int ltoa(long num, char* str, int len, int base)
-{
-	long sum = num;
-	int i = 0;
-	int digit;
+int ltoa(long num, char *str, int len, int base) {
+    long sum = num;
+    int i = 0;
+    int digit;
 
-	if (len == 0)
-		return -1;
+    if (len == 0)
+        return -1;
 
-	do
-	{
-		digit = sum % base;
+    do {
+        digit = sum % base;
 
-		if (digit < 0xA)
-			str[i++] = '0' + digit;
-		else
-			str[i++] = 'A' + digit - 0xA;
+        if (digit < 0xA)
+            str[i++] = '0' + digit;
+        else
+            str[i++] = 'A' + digit - 0xA;
 
-		sum /= base;
-	} while (sum && (i < (len - 1)));
+        sum /= base;
+    } while (sum && (i < (len - 1)));
 
-	if (i == (len - 1) && sum)
-		return -1;
+    if (i == (len - 1) && sum)
+        return -1;
 
-	str[i] = '\0';
-	strrev(str);
+    str[i] = '\0';
+    strrev(str);
 
-	return 0;
+    return 0;
 }

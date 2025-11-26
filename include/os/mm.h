@@ -26,18 +26,19 @@
 #ifndef MM_H
 #define MM_H
 
+#include <os/smp.h>
 #include <type.h>
 
 #define MEM_SIZE 32
 #define PAGE_SIZE 4096 // 4K
 #define INIT_KERNEL_STACK 0x50500000
 #define INIT_USER_STACK 0x52500000
-#define FREEMEM_KERNEL (INIT_KERNEL_STACK+PAGE_SIZE)
+#define FREEMEM_KERNEL (INIT_KERNEL_STACK + PAGE_SIZE * NR_CPUS)    // 注意此处！TODO: 修改内核内存分配起始地址
 #define FREEMEM_USER INIT_USER_STACK
 
 /* Rounding; only works for n = power of two */
-#define ROUND(a, n)     (((((uint64_t)(a))+(n)-1)) & ~((n)-1))
-#define ROUNDDOWN(a, n) (((uint64_t)(a)) & ~((n)-1))
+#define ROUND(a, n) (((((uint64_t)(a)) + (n) - 1)) & ~((n) - 1))
+#define ROUNDDOWN(a, n) (((uint64_t)(a)) & ~((n) - 1))
 
 extern ptr_t allocKernelPage(int numPage);
 extern ptr_t allocUserPage(int numPage);
