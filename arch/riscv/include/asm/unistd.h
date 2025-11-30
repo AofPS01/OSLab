@@ -38,6 +38,5 @@
 #define SYSCALL_MBOX_RECV 55
 #define SYSCALL_TASKSET 93           // [p3-task4] self-defined syscall number for taskset command
 #define SYSCALL_TASKS 94             // [p3-task1] self-defined syscall number for show tasks (like to ls command in linux)
-#define SYSCALL_SET_SCHE_WORKLOAD 95 // [p2-task5] self-defined syscall number for set_sche_workload
 
 #endif

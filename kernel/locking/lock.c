@@ -13,6 +13,7 @@ void init_locks(void) {
         spin_lock_init(&mlocks[i].guard);       // 保护 key 和 block_queue 的自旋锁
         INIT_LIST_HEAD(&mlocks[i].block_queue); // 初始化等待队列
         mlocks[i].key = -1;                     /* -1 表示未分配 */
+        mlocks[i].owner = -1;                   /* -1 表示无拥有者 */
     }
 }
 
@@ -38,12 +39,14 @@ void spin_lock_release(spin_lock_t *lock) {
     atomic_swap(UNLOCKED, (ptr_t)&lock->status);
 }
 
+// 初始化互斥锁，返回锁的索引
 int do_mutex_lock_init(int key) {
     /* TODO: [p2-task2] initialize mutex lock */
     // 如果已有相同 key 的锁，直接返回其索引
     for (int i = 0; i < LOCK_NUM; i++) {
         spin_lock_acquire(&mlocks[i].guard); // 获取自旋锁，保护下面的字段(含读写)
         if (mlocks[i].key == key) {
+            mlocks[i].owner = -1; // 重置拥有者（初始化不包分配）
             spin_lock_release(&mlocks[i].guard);
             return i; // 返回已有锁的索引
         }
@@ -55,6 +58,7 @@ int do_mutex_lock_init(int key) {
         spin_lock_acquire(&mlocks[i].guard); // 获取自旋锁，保护下面的字段(含读写)
         if (mlocks[i].key == -1) {           // 保证锁不相同
             mlocks[i].key = key;             // 设置锁的 key
+            mlocks[i].owner = -1;            // 初始化无拥有者
             /* 确保等待队列已初始化（通常在 init_locks 已完成） */
             INIT_LIST_HEAD(&mlocks[i].block_queue);
             /* 保证锁处于 UNLOCKED 状态 */
@@ -69,6 +73,7 @@ int do_mutex_lock_init(int key) {
     return -1; // 没有可用的锁
 }
 
+// 获取互斥锁：若锁已被占用则将当前任务加入等待队列并阻塞 // 主动调用
 void do_mutex_lock_acquire(int mlock_idx) {
     /* TODO: [p2-task2] acquire mutex lock */
     assert(mlock_idx >= 0 && mlock_idx < LOCK_NUM); // 错误的锁索引
@@ -81,6 +86,7 @@ void do_mutex_lock_acquire(int mlock_idx) {
     while (1) {
         if (spin_lock_try_acquire(&lock->lock)) { // 尝试获取锁
             /* 成功获得锁 */
+            lock->owner = current_running->pid; // 记录拥有者 PID
             spin_lock_release(&lock->guard);
             return;
         }
@@ -92,6 +98,7 @@ void do_mutex_lock_acquire(int mlock_idx) {
     spin_lock_release(&lock->guard);
 }
 
+// 释放互斥锁：唤醒等待队列中的一个任务（如果有）// 主动调用
 void do_mutex_lock_release(int mlock_idx) {
     /* TODO: [p2-task2] release mutex lock */
     assert(mlock_idx >= 0 && mlock_idx < LOCK_NUM); // 错误的锁索引
@@ -102,6 +109,7 @@ void do_mutex_lock_release(int mlock_idx) {
      * 这样被唤醒的任务在重试时可以竞争获取锁。
      */
     spin_lock_release(&lock->lock); // 先释放锁
+    lock->owner = -1;               // 重置拥有者 PID
 
     if (!list_empty(&lock->block_queue)) {
         /* 唤醒队列中的一个任务 */
@@ -113,40 +121,25 @@ void do_mutex_lock_release(int mlock_idx) {
     spin_lock_release(&lock->guard); // 释放保护锁
 }
 
-/*
- * Destroy/unbind a mutex lock slot identified by index.
- * Behavior:
- *  - If the lock is currently unlocked and there are no waiters, the slot
- *    will be marked unused (key = -1) and function returns 0.
- *  - Otherwise the function returns -1 (cannot destroy while held or has waiters).
- * Note: This implementation uses the mutex's internal spin_lock for brief
- *       protection of metadata; it does not forcibly wake or kill waiters.
- */
-void do_mutex_lock_destroy(int mlock_idx) {
+// 清理互斥锁：释放所有等待者并重置锁状态 // 被动调用（如进程退出时，此时交由内核处理）
+void do_mutex_lock_cleanup(int mlock_idx) {
     assert(mlock_idx >= 0 && mlock_idx < LOCK_NUM);
     mutex_lock_t *lock = &mlocks[mlock_idx];
 
     spin_lock_acquire(&lock->guard); // 获取保护锁，防止锁状态被修改
-    /* Try to acquire the internal spin to inspect state safely. If someone
-     * holds the lock, try_acquire will fail and we return error.
-     */
-    if (!spin_lock_try_acquire(&lock->lock)) {
-        spin_lock_release(&lock->guard);
-        return; /* lock is held by someone */
-    }
 
-    /* If there are waiters, release all */
+    spin_lock_release(&lock->lock); // 释放锁
+    lock->owner = -1;               // 重置拥有者 PID
+
     list_node_t *node;
-    while ((node = list_pop(&lock->block_queue))) {
-        do_unblock(node);
+    if (!list_empty(&lock->block_queue)) {
+        // 与 release 的唯一不同之处：释放所有等待者
+        while ((node = list_pop(&lock->block_queue))) {
+            do_unblock(node);
+        }
+    } else {
+        lock->key = -1; // 如果没有等待者，重置锁为未分配状态
     }
 
-    /* Safe to unbind */
-    lock->key = -1;
-
-    /* ensure lock status is unlocked (it should be, since try_acquire succeeded)
-     * release the spin protection
-     */
-    spin_lock_release(&lock->lock);
     spin_lock_release(&lock->guard);
 }

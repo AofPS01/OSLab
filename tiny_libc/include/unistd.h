@@ -30,7 +30,7 @@ pid_t  sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2);
 pid_t  sys_exec(char *name, int argc, char **argv);
 #endif
 
-void sys_exit(void);
+void sys_exit(int status);
 int  sys_kill(pid_t pid);
 int  sys_waitpid(pid_t pid);
 pid_t sys_getpid(void);

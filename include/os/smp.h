@@ -1,6 +1,7 @@
 #ifndef SMP_H
 #define SMP_H
 #include <type.h>
+#include <os/lock.h>
 
 #define NR_CPUS 2
 #define HART0 0
@@ -8,6 +9,8 @@
 #define HART2MASK(hart_id) (1UL << (hart_id))
 
 typedef uint32_t hartid_t;
+
+extern spin_lock_t kernel_lock;
 
 extern void smp_init();
 extern void wakeup_other_hart();

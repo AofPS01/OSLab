@@ -107,7 +107,7 @@ void sys_sleep(uint32_t time)
 // [p2-task5], designed by myself, used in fly1.c ~ fly5.c to upload current position of plane
 void sys_set_sche_workload(int remain_length, int check2end)
 {
-    invoke_syscall(SYSCALL_SET_SCHE_WORKLOAD, remain_length, check2end, IGNORE, IGNORE, IGNORE);
+    // invoke_syscall(SYSCALL_SET_SCHE_WORKLOAD, remain_length, check2end, IGNORE, IGNORE, IGNORE);
 }
 
 /************************************************************/
@@ -124,10 +124,10 @@ pid_t sys_exec(char *name, int argc, char **argv)
 }
 #endif
 
-void sys_exit(void)
+void sys_exit(int status)
 {
     /* TODO: [p3-task1] call invoke_syscall to implement sys_exit */
-    invoke_syscall(SYSCALL_EXIT, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+    invoke_syscall(SYSCALL_EXIT, status, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 int  sys_kill(pid_t pid)

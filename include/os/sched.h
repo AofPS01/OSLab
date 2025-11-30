@@ -89,9 +89,8 @@ typedef enum {
  */
 
 /* Process Control Block */
-typedef struct pcb {
+typedef struct pcb { // NOTE: this order must be preserved, which is defined in regs.h!!
     /* register context */
-    // NOTE: this order must be preserved, which is defined in regs.h!!
     reg_t kernel_sp;
     reg_t user_sp;
     ptr_t kernel_stack_base;
@@ -103,6 +102,15 @@ typedef struct pcb {
 
     /* process id */
     pid_t pid;
+
+    // // [p3-task2] Resource recycling related info
+    // int barrier_idx;   // 当前进程阻塞的 barrier 索引，-1 表示未阻塞在 barrier 上
+    // int condition_idx; // 当前进程阻塞的 condition 索引，-1 表示未阻塞在 condition 上
+    // 暂不考虑这两个的资源回收，因为一个进程可能会占据多份资源，一份资源也可能被多个进程使用
+
+    /* multi core related */
+    uint64_t cpu_id; // 进程绑定的核心 ID
+    uint64_t mask;   // 调度时使用，指示该进程可运行的核心集合
 
     /* BLOCK | READY | RUNNING | ZOMBIE */
     task_status_t status;
@@ -133,13 +141,11 @@ extern list_head sleep_queue;
 
 /* current running task PCB */
 register pcb_t *current_running asm("tp");
-extern pcb_t *cur_running_hart[NR_CPUS];
 extern pid_t process_id;
 
 extern pcb_t pcb[NUM_MAX_TASK];
 extern int pcb_used[NUM_MAX_TASK];
-extern pcb_t pid0_pcb;
-extern const ptr_t pid0_stack;
+extern pcb_t pid0pcb[NR_CPUS];
 
 extern void switch_to(pcb_t *prev, pcb_t *next);
 extern pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv);
@@ -161,7 +167,7 @@ extern pid_t do_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t ar
 #else
 extern pid_t do_exec(char *name, int argc, char *argv[]);
 #endif
-extern void do_exit(void);
+extern void do_exit(int status);
 extern int do_kill(pid_t pid);
 extern int do_waitpid(pid_t pid);
 extern void do_process_show();

@@ -119,24 +119,26 @@
   ld sp, OFFSET_REG_SP-OFFSET_SIZE(sp)  // 加载用户栈指针到 sp 寄存器
 .endm
 
-ENTRY(enable_preempt)
+// CSR_SIE: 中断类型使能寄存器
+ENTRY(enable_preempt)   // 启用所有中断类型
   not t0, x0
   csrs CSR_SIE, t0
   jr ra
 ENDPROC(enable_preempt)
 
-ENTRY(disable_preempt)
+ENTRY(disable_preempt)  // 屏蔽所有中断类型
   csrw CSR_SIE, zero
   jr ra
 ENDPROC(disable_preempt)
 
+// CSR_SSTATUS: 状态寄存器，其中的 SIE 位用于全局中断使能
 ENTRY(enable_interrupt) // enable global interrupt
   li t0, SR_SIE
   csrs CSR_SSTATUS, t0
   jr ra
 ENDPROC(enable_interrupt)
 
-ENTRY(disable_interrupt)
+ENTRY(disable_interrupt)// 屏蔽所有中断
   li t0, SR_SIE
   csrc CSR_SSTATUS, t0
   jr ra
@@ -220,3 +222,17 @@ ENTRY(exception_handler_entry)
   jr ra
 
 ENDPROC(exception_handler_entry)
+
+ENTRY(clear_SSIP)
+  // 清除软件中断标志位 SSIP。SSIE和SSIP位置是一一对应的，因此直接使用 SSIE 的值
+  li   t0, SIE_SSIE
+  csrc CSR_SIP, t0
+  jr ra
+ENDPROC(clear_SSIP)
+
+ENTRY(clear_STIP)
+  // 清除定时器中断标志位 STIP。SSIE和SSIP位置是一一对应的，因此直接使用 SSIE 的值
+  li   t0, SIE_STIE
+  csrc CSR_SIP, t0
+  jr ra
+ENDPROC(clear_STIP)

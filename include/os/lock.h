@@ -45,8 +45,11 @@ typedef struct mutex_lock {
     spin_lock_t lock;  // 进程使用互斥锁的情况
     spin_lock_t guard; // 保护 key 和 block_queue 的自旋锁
     list_head block_queue;
-    int key;
+    int key;     // 用于标识已经分配的锁，通过 key 可以找到同一把锁
+    pid_t owner; // 当前持有锁的进程 PID（用于回收资源），一把锁同一时间只能被一个进程持有，因此这样可行
 } mutex_lock_t;
+
+extern mutex_lock_t mlocks[LOCK_NUM];
 
 void init_locks(void);
 
@@ -58,7 +61,7 @@ void spin_lock_release(spin_lock_t *lock);
 int do_mutex_lock_init(int key);
 void do_mutex_lock_acquire(int mlock_idx);
 void do_mutex_lock_release(int mlock_idx);
-void do_mutex_lock_destroy(int mlock_idx);
+void do_mutex_lock_cleanup(int mlock_idx);
 
 /************************************************************/
 typedef struct barrier {

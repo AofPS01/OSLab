@@ -4,14 +4,8 @@
 ENTRY(_start)
 
     /* TODO: [p1-task3] setup C runtime environment for the user program */
-    // save sp, and create stack frame
-    # addi sp, sp, -32    # allocate stack frame
-    # sd   ra, 24(sp)  # save return address
-    # sd   s0, 16(sp)  # save s0 register
-    # sd   a0, 8(sp)   # save a0 register
-    # sd   a1, 0(sp)   # save a1 register
-    # addi s0, sp, 32  # set frame pointer
-
+    // 用于用户程序的 BSS 段清零
+    // t* registers are caller-saved, no need to save them
     la   t0, __bss_start
     la   t1, _end
     // byte clear for safety
@@ -25,17 +19,13 @@ ENTRY(_start)
     /* TODO: [p1-task3] enter main function */
     call main
 
-    /* TODO: [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
-    # ld   ra, 24(sp)  # restore return address
-    # ld   s0, 16(sp)  # restore s0 register
-    # ld   a0, 8(sp)   # restore a0 register
-    # ld   a1, 0(sp)   # restore a1 register
-    # addi sp, sp, 32  # deallocate stack frame
+    # /* TODO: [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
     # jr   ra
 
     /************************************************************/
-    /* TODO: [P3] call sys_exit */
+    /* TODO: [p3-task2] call sys_exit */
     /************************************************************/
+    // return from main, has `a0' as return value, meanwhile pass it to sys_exit
     call sys_exit
 
 // while(1) loop, unreachable here

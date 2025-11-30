@@ -10,6 +10,9 @@
 handler_t irq_table[IRQC_COUNT];
 handler_t exc_table[EXCC_COUNT];
 
+extern void clear_SSIP();
+extern void clear_STIP();
+
 void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
@@ -28,6 +31,7 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause) {
 void handle_ipi(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // [p3-task3] inter-processor interrupt handler.
     // currently, we just need to do nothing here.
+    clear_SSIP(); // 清除核间中断
     return;
 }
 
@@ -35,6 +39,7 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
     // 设置下一次时钟中断
+    clear_STIP(); // 清除时钟中断
     bios_set_timer(get_ticks() + TIMER_INTERVAL);
     do_scheduler();
     // 调度结束后刷新屏幕

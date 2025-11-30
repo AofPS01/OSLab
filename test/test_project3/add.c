@@ -39,5 +39,5 @@ int main(int argc, char * argv[])
     *args->result = result;
 #endif
 
-    sys_exit();
+    sys_exit(0);
 }

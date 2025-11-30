@@ -33,7 +33,8 @@
 #define PAGE_SIZE 4096 // 4K
 #define INIT_KERNEL_STACK 0x50500000
 #define INIT_USER_STACK 0x52500000
-#define FREEMEM_KERNEL (INIT_KERNEL_STACK + PAGE_SIZE * NR_CPUS)    // 注意此处！TODO: 修改内核内存分配起始地址
+// 内核内存分配起始地址，我打算将pid0pcb的栈地址放在这之前（0x50200000-0x50500000）
+#define FREEMEM_KERNEL INIT_KERNEL_STACK
 #define FREEMEM_USER INIT_USER_STACK
 
 /* Rounding; only works for n = power of two */

@@ -81,6 +81,6 @@ int main(int argc, char* argv[])
     printf("multi core: %ld ticks, result = %d             \n\r", multiCoreEnd - multiCoreBegin, multi_core_final_result);
 #endif
 
-    sys_exit();    
+    sys_exit(0);    
 }
 

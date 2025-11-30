@@ -111,7 +111,7 @@ int main(void)
             }
             break;
         case CEXIT:
-            // sys_exit(); // now is unavailable
+            // sys_exit(0); // now is unavailable
             break;
         case CSLEEP:
             if (argc != 2)

@@ -61,6 +61,9 @@ typedef list_node_t list_head;
 #define offsetof(type, member) ((size_t) & ((type *)0)->member)
 
 // 获取链表节点对应的实际数据结构
+// ptr: 指向链表节点的指针
+// type: 链表节点所属的结构体类型
+// member: 结构体中链表节点的成员名
 #define list_entry(ptr, type, member) \
     ((type *)((char *)(ptr) - offsetof(type, member)))
 
@@ -83,6 +86,10 @@ typedef list_node_t list_head;
          pos = list_entry(pos->member.next, typeof(*pos), member))
 
 // 安全地遍历链表，在遍历过程中可以添加或删除节点
+// pos: 指向当前数据结构实体的指针
+// q: 用于临时存储下一个节点的指针，防止在遍历过程中被修改
+// head: 链表头节点指针
+// member: 结构体中链表节点的成员名
 #define list_for_each_entry_safe(pos, q, head, member)          \
     for (pos = list_entry((head)->next, typeof(*pos), member),  \
         q = list_entry(pos->member.next, typeof(*pos), member); \

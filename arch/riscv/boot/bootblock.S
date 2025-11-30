@@ -10,17 +10,16 @@
 // BIOS function entry (jump here to use BIOS APIs)
 .equ bios_func_entry, 0x50150000
 
-# // task info location (for p1-task4)
-# .equ taskinfo_store_addr, 0x502001f4
-
 .text
 .global main
 
+// 本文件是 riscv 架构下的 bootloader 程序，负责在 CPU 上电后完成最初级的初始化工作
+// 此处的<kernel>为 Nutshell 的系统的加载地址，能够运行 loadbootm 等指令加载我们自己的内核镜像
 main:
 	// fence on all memory and I/O
 	fence
     // a0 is mhartid
-	# csrr a0, CSR_MHARTID
+	csrr a0, CSR_MHARTID
 	bnez a0, secondary
 
 	// TODO: [p1-task1] call BIOS to print string "It's bootblock!"
@@ -36,11 +35,6 @@ main:
 	li  a7, BIOS_SDREAD
 	jal bios_func_entry
 
-	# // TODO: [p1-task4] load task-related arguments and pass them to kernel
-	# la  t0, taskinfo_store_addr
-	# lw  a0, 0(t0)	// load task info physical address
-	# lw  a1, 4(t0)	// load task number
-
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
 	jal kernel
 
@@ -51,20 +45,31 @@ secondary:
 	 * 2. let stvec pointer to kernel_main
 	 * 3. enable software interrupt for ipi
 	 */
+	
+	// 第二个核上电以后的后续步骤：
+	// 默认运行 bootloader（本文件），设置好中断向量等必要信息后，等待唤醒进入操作系统
+	// 唤醒由主核调用 smp_init() 中的 ipi 唤醒指令，触发核间中断（是一种软件中断）
+	// 这里中断向量设置为 kernel_main，即内核入口地址，但是后续需要改回原有的中断向量处理函数地址
+
 	// Mask all interrupts
+	// 禁用所有中断类型
 	csrw CSR_SIE, zero
 	csrw CSR_SIP, zero
+	// 禁用全局中断
+	li  t0, SR_SIE
+	csrc CSR_SSTATUS, t0
 
 	// let stevec pointer to kernel_main
 	la 	t0, kernel
-	csrw 	CSR_STVEC, t0
-	// TODO: 需要设置回来
+	csrw CSR_STVEC, t0	// TODO: 需要设置回来
 
 	// enable software interrupt for ipi
-	// SSIE、STIE、SEIE：核间中断、定时中断、中断控制器中断
-	csrrs zero, CSR_SIE, SIE_SSIE
+	// SSIE、STIE、SEIE：软件中断（核间中断）、定时中断、中断控制器中断
+	// 此处仅启用软件中断，等待主核的唤醒
+	li  t0, SIE_SSIE
+	csrw CSR_SIE, t0
 
-	// enable global interrupt
+	// 启用全局中断
 	li  t0, SR_SIE
 	csrs CSR_SSTATUS, t0
 

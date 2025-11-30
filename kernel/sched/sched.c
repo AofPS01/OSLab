@@ -13,15 +13,23 @@
 // #include <assert.h> // for not used warning
 #include <csr.h>
 
-pcb_t *cur_running_hart[NR_CPUS];
 pcb_t pcb[NUM_MAX_TASK];
 int pcb_used[NUM_MAX_TASK] = {1}; // 0-unused/zombie, 1-used
-const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
+// 每个核的 pid0pcb 栈顶地址
+const ptr_t pid0pcb_stack[NR_CPUS] = {INIT_KERNEL_STACK, INIT_KERNEL_STACK - PAGE_SIZE};
 // 这个是kernel使用的进程，所以为0
-pcb_t pid0_pcb = {
-    .pid = 0,
-    .kernel_sp = (ptr_t)pid0_stack,
-    .user_sp = (ptr_t)pid0_stack};
+pcb_t pid0pcb[NR_CPUS] = {
+    [0] = {
+        .pid = 0,
+        .kernel_sp = pid0pcb_stack[0],
+        .kernel_stack_base = pid0pcb_stack[0],
+        .user_sp = pid0pcb_stack[0],
+        .user_stack_base = pid0pcb_stack[0],
+        .status = TASK_UNUSED,
+        .cpu_id = HART0,
+        .mask = 3},
+    [1] = {.pid = 0, .kernel_sp = pid0pcb_stack[1], .kernel_stack_base = pid0pcb_stack[1], .user_sp = pid0pcb_stack[1], .user_stack_base = pid0pcb_stack[1], .status = TASK_UNUSED, .cpu_id = HART1, .mask = 3},
+}; // 每个核的pid0pcb
 
 // ready queue to run
 LIST_HEAD(ready_queue);
@@ -29,8 +37,7 @@ LIST_HEAD(ready_queue);
 LIST_HEAD(sleep_queue);
 
 /* global process id allocate */
-// 这个是用来给各个进程分配pid的，全局唯一，从1开始
-pid_t process_id = 1;
+pid_t process_id = 1; // 这个是用来给各个进程分配pid的，全局唯一，从1开始
 
 const char *status_str[] = {
     "UNUSED ",
@@ -38,6 +45,34 @@ const char *status_str[] = {
     "BLOCKED",
     "READY  ",
     "RUNNING"};
+
+static int ltoa(long num, char *str, int len, int base) {
+    long sum = num;
+    int i = 0;
+    int digit;
+
+    if (len == 0)
+        return -1;
+
+    do {
+        digit = sum % base;
+
+        if (digit < 0xA)
+            str[i++] = '0' + digit;
+        else
+            str[i++] = 'A' + digit - 0xA;
+
+        sum /= base;
+    } while (sum && (i < (len - 1)));
+
+    if (i == (len - 1) && sum)
+        return -1;
+
+    str[i] = '\0';
+    strrev(str);
+
+    return 0;
+}
 
 void init_pcb_stack(
     ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
@@ -108,6 +143,8 @@ pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv) {
     pcb_used[i] = 1;
     pcb[i].pid = process_id++;
     pcb[i].status = TASK_READY;
+    pcb[i].cpu_id = -1; // 初始时不绑定任何核
+    pcb[i].mask = 3;    // 初始时可运行在所有核
     init_pcb_stack(
         allocKernelPage(1) + PAGE_SIZE,
         allocUserPage(1) + PAGE_SIZE,
@@ -118,6 +155,13 @@ pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv) {
     INIT_LIST_HEAD(&pcb[i].wait_list);
     list_add_tail(&pcb[i].list, &ready_queue);
     printl("> [EXEC] Load task %s, entry point = 0x%x, pid = %d\n", name, entry, pcb[i].pid);
+    printl("Ready queue is : ");
+    list_node_t *pos;
+    list_for_each(pos, &ready_queue) {
+        pcb_t *p = list_entry(pos, pcb_t, list);
+        printl("%d ", p->pid);
+    }
+    printl("\n");
     return pcb[i].pid;
 }
 
@@ -127,6 +171,7 @@ void do_scheduler(void) {
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
     /************************************************************/
+    uint64_t hartid = get_current_cpu_id();
     pcb_t *prev = current_running;
     // TODO: [p2-task1] Modify the current_running pointer.
     list_node_t *next_node;
@@ -136,33 +181,15 @@ void do_scheduler(void) {
         list_add_tail(&prev->list, &ready_queue); // 再加入就绪队列
     }
 
-    if (list_empty(&ready_queue)) {
-        /* 没有就绪任务：如果 prev 仍为可运行（刚被放回 ready），直接返回继续运行；
-         * 否则切换到 pid0（idle）以保持系统稳定。避免递归调用 do_scheduler。
-         */
-        if (prev->status == TASK_READY) {
-            return; /* prev 是唯一可运行任务，继续执行 */
-        }
-        /* prev 不是可运行的（可能 BLOCKED/EXITED），尝试切换到 shell（pcb[1]）
-         * 如果 shell 不存在或不可用则回退到 pid0（idle）。
-         */
-        // if (1 < NUM_MAX_TASK && pcb[1].status != TASK_UNUSED && &pcb[1] != prev) {
-        //     pcb_t *shell = &pcb[1];
-        //     shell->status = TASK_RUNNING;
-        //     current_running = shell;
-        //     switch_to(prev, shell);
-        // } else if (&pid0_pcb != prev) {
-        //     pcb_t *idle = &pcb[0];
-        //     idle->status = TASK_RUNNING;
-        //     current_running = idle;
-        //     switch_to(prev, idle);
-        // }
-        // return;
-        do_scheduler();
+    if (list_empty(&ready_queue)) { // 没有可运行的任务，运行 pid0pcb
+        current_running = &pid0pcb[hartid];
+        current_running->mask = prev->mask; // 继承之前进程的绑核设置
+    } else {
+        next_node = list_pop(&ready_queue);
+        current_running = list_entry(next_node, pcb_t, list);
+        current_running->mask = prev->mask;
     }
-
-    next_node = list_pop(&ready_queue);
-    current_running = list_entry(next_node, pcb_t, list);
+    current_running->cpu_id = hartid;
     current_running->status = TASK_RUNNING;
 
     // TODO: [p2-task1] switch_to current_running
@@ -172,30 +199,6 @@ void do_scheduler(void) {
 flight_info_t flights[NUM_MAX_TASK];
 const int MAXTIMESLICE = 8;
 int isinit = 1;
-
-// void do_scheduler(void)
-// {
-//     pcb_t *prev = current_running;
-//     list_node_t *next_node;
-//     if(prev->status==TASK_RUNNING)  // 处理主动中断的情况
-//     {
-//         list_add_tail(&prev->list, &ready_queue);   // 轮转式调度
-//         prev->status = TASK_READY;
-//     }
-//     if(list_empty(&ready_queue))
-//     {
-//         do_scheduler(); // nothing to do, maybe dangerous
-//         return;
-//     }
-//     get_proper_task(&ready_queue);
-//     next_node = list_pop(&ready_queue);
-//     current_running = list_entry(next_node, pcb_t, list);
-//     current_running->status = TASK_RUNNING;
-//     int ts = flights[current_running->pid].timeslice;
-//     if (ts <= 0 || current_running->pid <= 0 || current_running->pid >= NUM_MAX_TASK) ts = 1;
-//     bios_set_timer(get_ticks() + TIMER_INTERVAL * ts);
-//     switch_to(prev, current_running);
-// }
 
 void do_sleep(uint32_t sleep_time) {
     // TODO: [p2-task3] sleep(seconds)
@@ -236,77 +239,6 @@ void do_unblock(list_node_t *pcb_node) {
     list_entry(pcb_node, pcb_t, list)->status = TASK_READY;
 }
 
-// [p2-task5] designed by myself, used in fly1.c ~ fly5.c to upload current position of plane
-
-void set_sche_workload(int remain_length, int check2end) {
-    pcb_t *p = current_running;
-    flights[p->pid].progress = (remain_length >= check2end) ? (remain_length - check2end) * 3600 / (60 - check2end) : remain_length * 3600 / check2end;
-    flights[p->pid].needstop = (flights[p->pid].stage == 1 && remain_length == 0) || (flights[p->pid].stage == 0 && remain_length == check2end);
-}
-
-void get_proper_task(list_head *rdq) {
-    int maxremain = -1;
-    int correspid = 1; // default pid=1
-    pcb_t *p;
-    flight_info_t *f;
-    if (isinit) {
-        // 初始化各个 flight_info 结构体
-        list_for_each_entry(p, rdq, list) {
-            flights[p->pid].progress = 3600;
-            flights[p->pid].needstop = 0;
-            flights[p->pid].stage = 0;
-            flights[p->pid].timeslice = 1;
-        }
-        isinit = 0;
-    }
-    list_for_each_entry(p, rdq, list) {
-        f = &flights[p->pid];
-        if (f->needstop) // skip those need to stop
-            continue;
-        if (f->progress > maxremain) // 如果长度多于当前最大值，更新
-        {
-            maxremain = f->progress;
-            correspid = p->pid;
-        }
-    }
-    if (maxremain <= 0) // all need to stop
-    {
-        // reset all needstop flags
-        list_for_each_entry(p, rdq, list) {
-            flights[p->pid].progress = 3600;
-            flights[p->pid].stage ^= 1; // switch stage
-            flights[p->pid].needstop = 0;
-            flights[p->pid].timeslice = 1; // reset timeslice
-        }
-        return;
-    }
-    list_for_each_entry(p, rdq, list) {
-        f = &flights[p->pid];
-        if (p->pid == correspid) {
-            int newts = f->timeslice * 2;
-            if (newts > MAXTIMESLICE)
-                newts = MAXTIMESLICE;
-            f->timeslice = newts;
-        } else {
-            int newts = f->timeslice / 2;
-            if (newts < 1)
-                newts = 1;
-            f->timeslice = newts;
-        }
-    }
-    if (correspid >= 0) {
-        list_for_each_entry(p, rdq, list) {
-            if (p->pid == correspid) {
-                /* 把 p->list 从队列中摘下并加到头部（list_add = add at head） */
-                list_delete(&p->list);
-                list_add_head(&p->list, rdq); /* list_add 插入在 rdq head 之后，成为队首 */
-                break;
-            }
-        }
-    }
-    return;
-}
-
 // [p3-task1] syscall related.
 pid_t do_exec(char *name, int argc, char **argv) {
     ptr_t entry = load_task_img(name);
@@ -326,23 +258,37 @@ pid_t do_exec(char *name, int argc, char **argv) {
     }
     if (argv[argc - 1][0] == '&' && argv[argc - 1][1] == '\0')
         argc--; // remove '&' from argv
-    return initpcb(i, entry, name, argc, argv);
+    initpcb(i, entry, name, argc, argv);
+    pcb[i].mask = current_running->mask; // 继承父进程的绑核设置
+    return pcb[i].pid;
 }
 
-void do_exit() {
+void do_exit(int status) {
+    if (status) {
+        printk("Process %d exited with status %d\n", current_running->pid, status);
+    }
     do_kill(current_running->pid);
     do_scheduler();
 }
 
 int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从就绪队列中删除
-    // 杀死进程并回收资源（资源回收均暂时无法做到）
+    // 杀死进程并回收资源，同时唤醒等待该进程的任务
+    // 当前资源有：互斥锁、栈空间（待虚拟内存实现）等
     for (int i = 1; i < NUM_MAX_TASK; i++) {
         if (pcb[i].status != TASK_UNUSED) {
             if (pcb[i].pid == pid) {
                 pcb[i].status = TASK_ZOMBIE;
                 list_delete(&pcb[i].list); // 将其从就绪队列中删除
 
-                // wakeup all the node blocked on wait_list
+                // 回收互斥锁资源
+                for (int j = 0; j < LOCK_NUM; j++) {
+                    if (mlocks[j].owner == pid) {
+                        // 释放该锁（似乎使用release也可以？）
+                        do_mutex_lock_cleanup(j);
+                    }
+                }
+
+                // 唤醒等待该进程的任务
                 list_node_t *node;
                 while ((node = list_pop(&pcb[i].wait_list))) {
                     do_unblock(node);
@@ -376,40 +322,19 @@ int do_waitpid(pid_t pid) {
     return 0;
 }
 
-static int ltoa(long num, char *str, int len, int base) {
-    long sum = num;
-    int i = 0;
-    int digit;
-
-    if (len == 0)
-        return -1;
-
-    do {
-        digit = sum % base;
-
-        if (digit < 0xA)
-            str[i++] = '0' + digit;
-        else
-            str[i++] = 'A' + digit - 0xA;
-
-        sum /= base;
-    } while (sum && (i < (len - 1)));
-
-    if (i == (len - 1) && sum)
-        return -1;
-
-    str[i] = '\0';
-    strrev(str);
-
-    return 0;
-}
-
 void do_process_show() {
     // have bug: i 不再表示 pid
+    char mask[10];
     printk("[Process Table]\n");
     for (int i = 0, j = 1; i < NUM_MAX_TASK; i++) {
         if (pcb[i].status != TASK_UNUSED) {
-            printk("[%02d]  PID : %02d  STATUS : %s\n", j++, pcb[i].pid, status_str[pcb[i].status]);
+            ltoa(pcb[i].mask, mask, 9, 16);
+            printk("[%02d]  PID : %02d  STATUS : %s  MASK : 0x%s  ",
+                   j++, pcb[i].pid, status_str[pcb[i].status], mask);
+            if (pcb[i].cpu_id == -1)
+                printk("NONE \n");
+            else
+                printk("@CPU%d \n", pcb[i].cpu_id);
         }
     }
     printk("Current Ready Queue: ");
@@ -433,6 +358,12 @@ void print_task_info() {
 
 int do_taskset(int pid, int mask) {
     // 实现绑核操作
-
+    for (int i = 1; i < NUM_MAX_TASK; i++) {
+        if (pcb[i].status == TASK_UNUSED)
+            continue;
+        if (pcb[i].pid != pid)
+            continue;
+        pcb[i].mask = mask;
+    }
     return 0;
 }
