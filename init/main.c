@@ -1,6 +1,7 @@
 #include <asm.h>
 #include <asm/unistd.h>
 #include <common.h>
+#include <csr.h>
 #include <os/irq.h>
 #include <os/kernel.h>
 #include <os/loader.h>
@@ -14,9 +15,8 @@
 #include <printk.h>
 #include <screen.h>
 #include <sys/syscall.h>
-// #include <assert.h> // for not used warning
-#include <csr.h>
 #include <type.h>
+// #include <assert.h> // for not used warning
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
@@ -118,6 +118,16 @@ static void init_syscall(void) {
 }
 /************************************************************/
 
+/*
+ * Once a CPU core calls this function,
+ * it will stop executing!
+ */
+static void kernel_brake(void) {
+    disable_interrupt();
+    while (1)
+        __asm__ volatile("wfi");
+}
+
 int main() {
     uint64_t hartid = get_current_cpu_id();
     if (hartid) {
@@ -130,8 +140,19 @@ int main() {
         asm volatile("mv tp, %0" : : "r"(&pid0pcb[hartid])); // 设置当前运行的 PCB 为 pid0_pcb
         unlock_kernel();
         printk("> [INIT] Core %d initialization succeeded.\n", hartid);
-        bios_set_timer(get_ticks() + TIMER_INTERVAL); // 定时器应该是每个核都有一个，分别设置
         enable_interrupt();
+        bios_set_timer(get_ticks() + TIMER_INTERVAL); // 定时器应该是每个核都有一个，分别设置
+
+        /*
+         * Just start kernel with VM and print this string
+         * in the first part of task 1 of project 4.
+         * NOTE: if you use SMP, then every CPU core should call
+         *  `kernel_brake()` to stop executing!
+         */
+        printk("> [INIT] CPU #%u has entered kernel with VM!\n", (unsigned int)hartid);
+        // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
+        kernel_brake();
+
         while (1) {
             enable_preempt(); // 保险起见
             asm volatile("wfi");
@@ -188,20 +209,25 @@ int main() {
     enable_interrupt();                           // 全局开启中断(设置SSTATUS寄存器的SIE位)
     bios_set_timer(get_ticks() + TIMER_INTERVAL); // 默认设置定时器为下一次时间中断，需要设置，不然上板测试 [p2-t5] 时无响应
 
+    /*
+     * Just start kernel with VM and print this string
+     * in the first part of task 1 of project 4.
+     * NOTE: if you use SMP, then every CPU core should call
+     *  `kernel_brake()` to stop executing!
+     */
+    printk("> [INIT] CPU #%u has entered kernel with VM!\n", (unsigned int)hartid);
+    // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
+    kernel_brake();
+
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
-    while (1) {
+    while (1) { // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
         // If you do non-preemptive scheduling, it's used to surrender control
         // do_scheduler();
         // If you do preemptive scheduling, they're used to enable CSR_SIE and wfi
         enable_preempt(); // 其实已经在smp_init里调用过一次了，这里再调用一次保险起见
         asm volatile("wfi");
     }
-    // // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
-    // while (1)
-    // {
-    //     asm volatile("wfi");
-    // }
 
     return 0;
 }

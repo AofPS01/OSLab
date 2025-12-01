@@ -36,7 +36,11 @@
 #define SYSCALL_MBOX_CLOSE 53
 #define SYSCALL_MBOX_SEND 54
 #define SYSCALL_MBOX_RECV 55
-#define SYSCALL_TASKSET 93           // [p3-task4] self-defined syscall number for taskset command
-#define SYSCALL_TASKS 94             // [p3-task1] self-defined syscall number for show tasks (like to ls command in linux)
+#define SYSCALL_FREE_MEM 56
+#define SYSCALL_PIPE_OPEN 57
+#define SYSCALL_PIPE_GIVE 58
+#define SYSCALL_PIPE_TAKE 59
+#define SYSCALL_TASKSET 93 // [p3-task4] self-defined syscall number for taskset command
+#define SYSCALL_TASKS 94   // [p3-task1] self-defined syscall number for show tasks (like to ls command in linux)
 
 #endif

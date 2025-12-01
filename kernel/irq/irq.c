@@ -17,8 +17,7 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
     uint64_t code = scause & 0xf; // 取低 4 位(0 - 15)作为中断/异常代码，在本次实验中足够使用
-    if (scause >> 63)             // 中断
-    {
+    if (scause >> 63) {           // 中断
         assert(code < IRQC_COUNT);
         irq_table[code](regs, stval, scause);
     } else // 异常

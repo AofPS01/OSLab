@@ -24,7 +24,7 @@ void smp_init() { // https://blog.csdn.net/chensong_2000/article/details/1294424
 void wakeup_other_hart() { // 只可能是主核调用，且只调用一次
     /* TODO: P3-TASK3 multicore*/
     /* Use a stable mask variable when calling firmware */
-    send_ipi(NULL);    // 唤醒所有核，主核也会收到
+    send_ipi(NULL); // 唤醒所有核，主核也会收到
 }
 
 void lock_kernel() {

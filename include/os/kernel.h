@@ -3,8 +3,9 @@
 
 #include <type.h>
 #include <common.h>
+#include <pgtable.h>
 
-#define KERNEL_JMPTAB_BASE 0x51ffff00
+#define KERNEL_JMPTAB_BASE 0xffffffc051ffff00
 // 最多32个函数指针，也即是S-core的系统调用
 typedef enum {
     CONSOLE_PUTSTR,
