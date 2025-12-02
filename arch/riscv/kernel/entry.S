@@ -193,7 +193,7 @@ ENTRY(switch_to)
   jr ra
 ENDPROC(switch_to)
 
-ENTRY(ret_from_exception)
+ENTRY(ret_from_exception) // 在初始化pcb时就已经设置好了返回地址为本函数
   /* TODO: [p2-task3] restore context via provided macro and return to sepc */
   /* HINT: remember to check your sp, does it point to the right address? */
   call unlock_kernel
@@ -206,14 +206,14 @@ ENTRY(exception_handler_entry)
   /* TODO: [p2-task3] save context via the provided macro */
   SAVE_CONTEXT
 
-  call lock_kernel
+  call lock_kernel  // 用户态进入内核态的唯一入口，保护临界区
   /* TODO: [p2-task3] call interrupt_helper
    * NOTE: don't forget to pass parameters for it.
    */
   mv   a0, sp
   csrr a1, CSR_STVAL
   csrr a2, CSR_SCAUSE
-  call interrupt_helper
+  call interrupt_helper // 含系统调用和中断处理
 
   /* TODO: [p2-task3] load ret_from_exception into $ra so that we can return to
    * ret_from_exception when interrupt_help complete.

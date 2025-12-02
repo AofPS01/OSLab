@@ -219,7 +219,7 @@ void do_block(list_node_t *pcb_node, list_head *queue, spin_lock_t *lock) {
     // scheduling. This prevents a "missed wakeup" where a signal
     // happens between releasing the guard and enqueueing.
     if (lock != NULL) {
-        list_add_tail(pcb_node, queue);
+        list_add_tail(pcb_node, queue); // 可以直接add，因为调用时传入的pcb节点是current_running的节点，已经从就绪队列中删除
         list_entry(pcb_node, pcb_t, list)->status = TASK_BLOCKED;
         /* release guard before scheduling */
         spin_lock_release(lock);
@@ -227,7 +227,7 @@ void do_block(list_node_t *pcb_node, list_head *queue, spin_lock_t *lock) {
         /* reacquire guard after being unblocked */
         spin_lock_acquire(lock);
     } else {
-        list_add_tail(pcb_node, queue);
+        list_add_tail(pcb_node, queue); // 可以直接add，因为调用时传入的pcb节点是current_running的节点，已经从就绪队列中删除
         list_entry(pcb_node, pcb_t, list)->status = TASK_BLOCKED;
         do_scheduler();
     }
@@ -288,6 +288,9 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
                     }
                 }
 
+                // 回收PCB资源（不含内存）
+                pcb_used[i] = 0;
+
                 // 唤醒等待该进程的任务
                 list_node_t *node;
                 while ((node = list_pop(&pcb[i].wait_list))) {
@@ -302,20 +305,18 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
 
 int do_waitpid(pid_t pid) {
     for (int i = 1; i < NUM_MAX_TASK; i++) {
-        if (pcb[i].status == TASK_UNUSED)
+        if (pcb[i].status == TASK_UNUSED || pcb[i].status == TASK_ZOMBIE) // 跳过未使用和等待回收的PCB
             continue;
         if (pcb[i].pid != pid)
             continue;
 
         /* If child is not yet a zombie, block current process on child's wait_list. */
-        while (pcb[i].status != TASK_ZOMBIE) {
-            printl("Now pid is %d, current_running pid is %d\n", pid, current_running->pid);
-            do_block(&current_running->list, &pcb[i].wait_list, NULL);
-            /* when unblocked, re-check status */
-        }
+        printl("Now pid is %d, current_running pid is %d\n", pid, current_running->pid);
+        do_block(&current_running->list, &pcb[i].wait_list, NULL);
 
-        /* Child is ZOMBIE: perform cleanup and free PCB slot */
-        pcb[i].status = TASK_ZOMBIE; // 不能直接设置为 UNUSED，因为还未被回收（p4 p5不知道哪个，但是实现了虚拟内存之后再做处理）
+        // 不能直接在这里回收资源，因为可能只是被唤醒了，并不代表子进程已经结束
+        // /* Child is ZOMBIE: perform cleanup and free PCB slot */
+        // pcb[i].status = TASK_ZOMBIE; // 不能直接设置为 UNUSED，因为还未被回收（p4 p5不知道哪个，但是实现了虚拟内存之后再做处理）
         // pcb_used[i] = 0;    // 暂时先对此不做处理
         return pid;
     }

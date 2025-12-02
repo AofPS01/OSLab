@@ -98,6 +98,10 @@ void do_condition_destroy(int cond_idx);
 
 typedef struct semaphore {
     // TODO [P3-TASK2 semaphore]
+    spin_lock_t lock;      // 保护下面字段的自旋锁（短期持有），保证原子操作
+    list_head block_queue; // 等待队列
+    int key;               // 可通过 key 找到同一把 semaphore（do_semaphore_init 用）
+    unsigned int count;    // 信号量计数值
 } semaphore_t;
 
 #define SEMAPHORE_NUM 16

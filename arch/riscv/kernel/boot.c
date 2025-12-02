@@ -65,7 +65,7 @@ static void ARRTIBUTE_BOOTKERNEL setup_vm()
     enable_vm();
 }
 
-extern uintptr_t _start[];
+extern uintptr_t _start;
 
 /*********** start here **************/
 int ARRTIBUTE_BOOTKERNEL boot_kernel(unsigned long mhartid)
