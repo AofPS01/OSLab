@@ -288,6 +288,9 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
                     }
                 }
 
+                // 回收PCB
+                pcb_used[i] = 0;
+
                 // 唤醒等待该进程的任务
                 list_node_t *node;
                 while ((node = list_pop(&pcb[i].wait_list))) {

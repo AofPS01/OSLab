@@ -39,11 +39,16 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
     // 设置下一次时钟中断
-    clear_STIP(); // 清除时钟中断
+    clear_STIP();                            // 清除时钟中断
+    for (int i = 1; i < NUM_MAX_TASK; i++) { // 在时钟中断时清理僵尸进程
+        if (pcb[i].status == TASK_ZOMBIE) {
+            pcb_used[i] = 0; // 目前ZOMBIE状态只能够通过kill得到，可以放心回收PCB
+            pcb[i].status = TASK_UNUSED;
+        }
+    }
+    screen_reflush();
     bios_set_timer(get_ticks() + TIMER_INTERVAL);
     do_scheduler();
-    // 调度结束后刷新屏幕
-    screen_reflush();
 }
 
 void init_exception() {

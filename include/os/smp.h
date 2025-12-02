@@ -8,7 +8,7 @@
 #define HART1 1
 #define HART2MASK(hart_id) (1UL << (hart_id))
 
-typedef uint32_t hartid_t;
+typedef uint64_t hartid_t;
 
 extern spin_lock_t kernel_lock;
 
