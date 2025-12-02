@@ -40,8 +40,9 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // 设置下一次时钟中断
     clear_STIP();                            // 清除时钟中断
     for (int i = 1; i < NUM_MAX_TASK; i++) { // 在时钟中断时清理僵尸进程
-        if (pcb_used[i] && (pcb[i].status == TASK_ZOMBIE || pcb[i].status == TASK_UNUSED)) {
+        if (pcb[i].status == TASK_ZOMBIE) {
             pcb_used[i] = 0; // 目前ZOMBIE状态只能够通过kill得到，可以放心回收PCB
+            pcb[i].status = TASK_UNUSED;
         }
     }
     screen_reflush();

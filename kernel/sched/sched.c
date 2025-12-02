@@ -288,7 +288,7 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
                     }
                 }
 
-                // 回收PCB资源（不含内存）
+                // 回收PCB
                 pcb_used[i] = 0;
 
                 // 唤醒等待该进程的任务
