@@ -6,7 +6,7 @@
 #include <asm.h>
 #include <csr.h>
 
-#define KERNEL_STACK	0x50500000
+#define KERNEL_STACK	0xffffffc051000000  // 内核栈顶地址
 #define KER_INIT_SIZE 0x1000 // 4KB for each hart
 
 .section ".entry_function","ax"
@@ -17,8 +17,7 @@ ENTRY(_start)
   csrw CSR_SIP, zero
 
   li  t2, KER_INIT_SIZE
-  csrr t0, CSR_MHARTID
-  bnez t0, secondary
+  bnez a0, secondary
 
   /* TODO: [p1-task2] setup C environment */
 

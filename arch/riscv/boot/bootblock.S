@@ -5,7 +5,7 @@
 .equ os_size_loc, 0x502001fc
 
 // kernel address (move kernel to here, and jmp here to start kernel)
-.equ kernel, 0x50201000
+.equ kernel, 0x50202000
 
 // BIOS function entry (jump here to use BIOS APIs)
 .equ bios_func_entry, 0x50150000
@@ -28,12 +28,26 @@ main:
 	jal bios_func_entry
 
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
-	la  a0, kernel	// load kernel address
-	la  a1, os_size_loc
-	lh  a1, 0(a1)
+	// a0-addr, a1-size(in sectors), a2-start sector no.
+	la  a0, kernel	// load kernel address(physical address)
+	la  t1, os_size_loc
+	lh  t1, 0(t1)
 	li  a2, 1		// read from 1st sector
 	li  a7, BIOS_SDREAD
+	li  t0, 64		// max read sector num
+readstart:
+	mv  a1, t1
+	ble a1, t0, readloop
+	mv  a1, t0
+readloop:
 	jal bios_func_entry
+	add a2, a2, a1
+	slli t2, a1, 9	// sector size is 512 bytes
+	add a0, a0, t2
+	sub t1, t1, a1
+	blez t1, readdone
+	j readstart
+readdone:
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
 	jal kernel

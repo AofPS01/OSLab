@@ -145,12 +145,12 @@ pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv) {
     pcb[i].status = TASK_READY;
     pcb[i].cpu_id = -1; // 初始时不绑定任何核
     pcb[i].mask = 3;    // 初始时可运行在所有核
-    init_pcb_stack(
-        allocKernelPage(1) + PAGE_SIZE,
-        allocUserPage(1) + PAGE_SIZE,
-        entry,
-        pcb + i,
-        argc, argv);
+    // init_pcb_stack(
+    //     allocKernelPage(1) + PAGE_SIZE,
+    //     allocUserPage(1) + PAGE_SIZE,
+    //     entry,
+    //     pcb + i,
+    //     argc, argv);
     INIT_LIST_HEAD(&pcb[i].list);
     INIT_LIST_HEAD(&pcb[i].wait_list);
     list_add_tail(&pcb[i].list, &ready_queue);

@@ -18,37 +18,33 @@
  * Flush entire local TLB.  'sfence.vma' implicitly fences with the instruction
  * cache as well, so a 'fence.i' is not necessary.
  */
-static inline void local_flush_tlb_all(void)
-{
-    __asm__ __volatile__ ("sfence.vma" : : : "memory");
+static inline void local_flush_tlb_all(void) {
+    __asm__ __volatile__("sfence.vma" : : : "memory");
 }
 
 /* Flush one page from local TLB */
-static inline void local_flush_tlb_page(unsigned long addr)
-{
-    __asm__ __volatile__ ("sfence.vma %0" : : "r" (addr) : "memory");
+static inline void local_flush_tlb_page(unsigned long addr) {
+    __asm__ __volatile__("sfence.vma %0" : : "r"(addr) : "memory");
 }
 
-static inline void local_flush_icache_all(void)
-{
-    asm volatile ("fence.i" ::: "memory");
+static inline void local_flush_icache_all(void) {
+    asm volatile("fence.i" ::: "memory");
 }
 
 static inline void set_satp(
-    unsigned mode, unsigned asid, unsigned long ppn)
-{
+    unsigned mode, unsigned asid, unsigned long ppn) {
     unsigned long __v =
         (unsigned long)(((unsigned long)mode << SATP_MODE_SHIFT) | ((unsigned long)asid << SATP_ASID_SHIFT) | ppn);
     __asm__ __volatile__("sfence.vma\ncsrw satp, %0" : : "rK"(__v) : "memory");
 }
 
-#define PGDIR_PA 0x51000000lu  // use 51000000 page as PGDIR
+#define PGDIR_PA 0x51000000lu // use 51000000 page as PGDIR
 
 /*
  * PTE format:
  * | XLEN-1  10 | 9             8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0
  *       PFN      reserved for SW   D   A   G   U   X   W   R   V
- */
+ *///0x51002      0             0   0   0   0   0   0   0   0   1
 
 #define _PAGE_ACCESSED_OFFSET 6
 
@@ -58,8 +54,7 @@ static inline void set_satp(
 #define _PAGE_EXEC (1 << 3)     /* Executable */
 #define _PAGE_USER (1 << 4)     /* User */
 #define _PAGE_GLOBAL (1 << 5)   /* Global */
-#define _PAGE_ACCESSED (1 << 6) /* Set by hardware on any access \
-                                 */
+#define _PAGE_ACCESSED (1 << 6) /* Set by hardware on any access */
 #define _PAGE_DIRTY (1 << 7)    /* Set by hardware on any write */
 #define _PAGE_SOFT (1 << 8)     /* Reserved for software */
 
@@ -70,48 +65,57 @@ static inline void set_satp(
 #define PPN_BITS 9lu
 #define NUM_PTE_ENTRY (1 << PPN_BITS)
 
+// 页表项（格式定义见上方）:
+// | 10(保留) | 26(PPN2) | 9(PPN1) | 9(PPN0) | 2(保留) | 8(控制) |
 typedef uint64_t PTE;
 
-/* Translation between physical addr and kernel virtual addr */
-static inline uintptr_t kva2pa(uintptr_t kva)
-{
+/* 将 kernel virtual addr 翻译为 physical addr */
+static inline uintptr_t kva2pa(uintptr_t kva) { // 通过平移实现
     /* TODO: [P4-task1] */
+    // 由于是kernel virtual addr，以0xffff_ffc0_0000_0000开头
+    return kva & (~0xffffffc000000000lu); // 去掉高位的虚拟地址部分
 }
 
-static inline uintptr_t pa2kva(uintptr_t pa)
-{
+/* 将 physical addr 翻译为 kernel virtual addr */
+static inline uintptr_t pa2kva(uintptr_t pa) {
     /* TODO: [P4-task1] */
+    return pa | 0xffffffc000000000lu; // 加上高位的虚拟地址部分
 }
 
-/* get physical page addr from PTE 'entry' */
-static inline uint64_t get_pa(PTE entry)
-{
+/* 从页表项 entry 中得到物理页地址 */
+static inline uint64_t get_pa(PTE entry) {
     /* TODO: [P4-task1] */
+    return (entry >> _PAGE_PFN_SHIFT) << NORMAL_PAGE_SHIFT;
 }
 
-/* Get/Set page frame number of the `entry` */
-static inline long get_pfn(PTE entry)
-{
+/* 获取页表项 entry 的 PFN（page frame number） */
+static inline long get_pfn(PTE entry) {
     /* TODO: [P4-task1] */
+    return entry >> _PAGE_PFN_SHIFT;
 }
-static inline void set_pfn(PTE *entry, uint64_t pfn)
-{
+/* 设置页表项 entry 的 PFN */
+static inline void set_pfn(PTE *entry, uint64_t pfn) {
     /* TODO: [P4-task1] */
+    *entry &= ((1lu << _PAGE_PFN_SHIFT) - 1); // 先清除原有的PFN部分
+    *entry |= (pfn << _PAGE_PFN_SHIFT);       // 设置新的PFN部分
 }
 
 /* Get/Set attribute(s) of the `entry` */
-static inline long get_attribute(PTE entry, uint64_t mask)
-{
+static inline long get_attribute(PTE entry, uint64_t mask) {
     /* TODO: [P4-task1] */
+    return entry & mask;
 }
-static inline void set_attribute(PTE *entry, uint64_t bits)
-{
+static inline void set_attribute(PTE *entry, uint64_t bits) {
     /* TODO: [P4-task1] */
-}
-
-static inline void clear_pgdir(uintptr_t pgdir_addr)
-{
-    /* TODO: [P4-task1] */
+    *entry &= ~(0xfflu);
+    *entry |= bits;
 }
 
-#endif  // PGTABLE_H
+static inline void clear_pgdir(uintptr_t pgdir_addr) {
+    /* TODO: [P4-task1] */
+    for (int i = 0; i < NORMAL_PAGE_SIZE >> 3; i++) { // 按 8 字节清零，共计 512 个页表项
+        ((long *)pgdir_addr)[i] = 0;
+    }
+}
+
+#endif // PGTABLE_H

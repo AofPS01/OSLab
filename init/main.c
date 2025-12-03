@@ -161,6 +161,16 @@ int main() {
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
 
+    /*
+     * Just start kernel with VM and print this string
+     * in the first part of task 1 of project 4.
+     * NOTE: if you use SMP, then every CPU core should call
+     *  `kernel_brake()` to stop executing!
+     */
+    printl("> [INIT] CPU #%u has entered kernel with VM!\n", (unsigned int)hartid);
+    // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
+    kernel_brake();
+
     // Init task information (〃'▽'〃)
     init_task_info();
 
@@ -208,16 +218,6 @@ int main() {
     // NOTE: The function of sstatus.sie is different from sie's
     enable_interrupt();                           // 全局开启中断(设置SSTATUS寄存器的SIE位)
     bios_set_timer(get_ticks() + TIMER_INTERVAL); // 默认设置定时器为下一次时间中断，需要设置，不然上板测试 [p2-t5] 时无响应
-
-    /*
-     * Just start kernel with VM and print this string
-     * in the first part of task 1 of project 4.
-     * NOTE: if you use SMP, then every CPU core should call
-     *  `kernel_brake()` to stop executing!
-     */
-    printk("> [INIT] CPU #%u has entered kernel with VM!\n", (unsigned int)hartid);
-    // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-    kernel_brake();
 
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.

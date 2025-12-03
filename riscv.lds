@@ -9,7 +9,7 @@ SECTIONS
   .text           :
   {
     *(.bootkernel_entry)
-    *(.bootkernel)       
+    *(.bootkernel)
   }
   .text           :
   {
