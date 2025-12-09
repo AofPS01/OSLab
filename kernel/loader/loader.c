@@ -4,17 +4,18 @@
 #include <os/task.h>
 #include <type.h>
 
-#define USERSPACE_BASE 0x52000000
+#define USERSPACE_BASE 0xffffffc052000000
 #define APPSIZE 0x10000
-#define APPMEMADDR 0x52200000
+#define APPMEMADDR 0xffffffc052100000
 
 /* p1-task4 */
 uint64_t loadfptr(int phy_store_addr, int gap_size, uint64_t mem_store_addr) // load & find pointer in sectors
 {
     int start_sector = phy_store_addr / SECTOR_SIZE;
-    int end_sector = (phy_store_addr + gap_size - 1) / SECTOR_SIZE;
+    int end_addr = phy_store_addr + gap_size;
+    int end_sector = end_addr / SECTOR_SIZE + (end_addr % SECTOR_SIZE != 0);
     int bytes_offset = phy_store_addr % SECTOR_SIZE;
-    bios_sd_read(mem_store_addr, end_sector - start_sector + 1, start_sector);
+    bios_sd_read(mem_store_addr, end_sector - start_sector, start_sector);
     return mem_store_addr + bytes_offset;
 }
 

@@ -14,7 +14,6 @@
 .global main
 
 // 本文件是 riscv 架构下的 bootloader 程序，负责在 CPU 上电后完成最初级的初始化工作
-// 此处的<kernel>为 Nutshell 的系统的加载地址，能够运行 loadbootm 等指令加载我们自己的内核镜像
 main:
 	// fence on all memory and I/O
 	fence
@@ -45,8 +44,7 @@ readloop:
 	slli t2, a1, 9	// sector size is 512 bytes
 	add a0, a0, t2
 	sub t1, t1, a1
-	blez t1, readdone
-	j readstart
+	bgtz t1, readstart
 readdone:
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS

@@ -8,7 +8,6 @@
 #include <os/lock.h>
 #include <os/mm.h>
 #include <os/sched.h>
-#include <os/self.h>
 #include <os/string.h>
 #include <os/task.h>
 #include <os/time.h>
@@ -116,17 +115,6 @@ static void init_syscall(void) {
     syscall[SYSCALL_TASKS] = (long (*)())print_task_info;
     syscall[SYSCALL_TASKSET] = (long (*)())do_taskset;
 }
-/************************************************************/
-
-/*
- * Once a CPU core calls this function,
- * it will stop executing!
- */
-static void kernel_brake(void) {
-    disable_interrupt();
-    while (1)
-        __asm__ volatile("wfi");
-}
 
 int main() {
     uint64_t hartid = get_current_cpu_id();
@@ -143,16 +131,6 @@ int main() {
         enable_interrupt();
         bios_set_timer(get_ticks() + TIMER_INTERVAL); // 定时器应该是每个核都有一个，分别设置
 
-        /*
-         * Just start kernel with VM and print this string
-         * in the first part of task 1 of project 4.
-         * NOTE: if you use SMP, then every CPU core should call
-         *  `kernel_brake()` to stop executing!
-         */
-        printk("> [INIT] CPU #%u has entered kernel with VM!\n", (unsigned int)hartid);
-        // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-        kernel_brake();
-
         while (1) {
             enable_preempt(); // 保险起见
             asm volatile("wfi");
@@ -160,16 +138,6 @@ int main() {
     }
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
-
-    /*
-     * Just start kernel with VM and print this string
-     * in the first part of task 1 of project 4.
-     * NOTE: if you use SMP, then every CPU core should call
-     *  `kernel_brake()` to stop executing!
-     */
-    printl("> [INIT] CPU #%u has entered kernel with VM!\n", (unsigned int)hartid);
-    // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-    kernel_brake();
 
     // Init task information (〃'▽'〃)
     init_task_info();
