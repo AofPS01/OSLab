@@ -32,6 +32,7 @@
 #include <os/list.h>
 #include <os/lock.h>
 #include <os/smp.h>
+#include <pgtable.h>
 #include <type.h>
 
 #define NUM_MAX_TASK 16
@@ -112,6 +113,11 @@ typedef struct pcb { // NOTE: this order must be preserved, which is defined in 
     uint64_t cpu_id; // 进程绑定的核心 ID
     uint64_t mask;   // 调度时使用，指示该进程可运行的核心集合
 
+    // 页表基址
+    PTE pgdir;                    // 进程的页表目录基址（最高一级）
+    list_head used_pageframes;    // 该进程已使用的物理页框链表
+    list_head swapped_pageframes; // 该进程已换出的物理页框链表
+
     /* BLOCK | READY | RUNNING | ZOMBIE */
     task_status_t status;
 
@@ -148,7 +154,7 @@ extern int pcb_used[NUM_MAX_TASK];
 extern pcb_t pid0pcb[NR_CPUS];
 
 extern void switch_to(pcb_t *prev, pcb_t *next);
-extern pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv);
+extern pid_t initpcb(int i, char *name, int argc, char **argv);
 extern void ret_from_exception();
 
 void do_scheduler(void);

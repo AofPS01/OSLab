@@ -25,6 +25,9 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause) {
         assert(code < EXCC_COUNT);
         exc_table[code](regs, stval, scause);
     }
+    /* [P4-TASK1] 刷新缓存防止出错 */
+    local_flush_tlb_all();
+    local_flush_icache_all();
 }
 
 void handle_ipi(regs_context_t *regs, uint64_t stval, uint64_t scause) {

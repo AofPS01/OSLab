@@ -6,7 +6,8 @@
 #include <os/smp.h>
 #include <printk.h>
 
-spin_lock_t kernel_lock; // 所有核心可见，唯一全局内核锁，保护内核临界区
+spin_lock_t kernel_lock;     // 所有核心可见，唯一全局内核锁，保护内核临界区
+int kernel_lock_holder = -1; // 当前持有内核锁的核id，-1表示无核持有
 // smp -- 对称多处理（系统）
 void smp_init() { // https://blog.csdn.net/chensong_2000/article/details/129442447
     /* TODO: P3-TASK3 multicore*/
@@ -30,9 +31,11 @@ void wakeup_other_hart() { // 只可能是主核调用，且只调用一次
 void lock_kernel() {
     /* TODO: P3-TASK3 multicore*/
     spin_lock_acquire(&kernel_lock);
+    kernel_lock_holder = get_current_cpu_id();
 }
 
 void unlock_kernel() {
     /* TODO: P3-TASK3 multicore*/
+    kernel_lock_holder = -1;
     spin_lock_release(&kernel_lock);
 }

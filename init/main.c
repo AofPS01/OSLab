@@ -47,6 +47,7 @@ static void init_task_info() // only read task list
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
+    static uint8_t tmpbuf[2048]; // temporary buffer to load task info and batch file, 2KB is enough
     int taskinfo_addr = *(volatile int *)TASK_INFO_STORE_ADDR;
     int tasknum = *(volatile int *)(TASK_INFO_STORE_ADDR + 4);
     int start_sector = taskinfo_addr / SECTOR_SIZE;
@@ -54,29 +55,29 @@ static void init_task_info() // only read task list
     int end_addr = taskinfo_addr + tasknum * sizeof(task_info_t);
     int end_sector = ((end_addr) / SECTOR_SIZE) + ((end_addr) % SECTOR_SIZE != 0);
     // here we read task info array and batch file into memory, which is convenient for batch writeback.
-    bios_sd_read(TASK_MEM_ENTRY, end_sector - start_sector, start_sector);
-    memcpy((uint8_t *)tasks, (uint8_t *)((uintptr_t)(TASK_MEM_ENTRY + bytes_offset)), tasknum * sizeof(task_info_t));
+    bios_sd_read((unsigned long)tmpbuf, end_sector - start_sector, start_sector);
+    memcpy((uint8_t *)tasks, (uint8_t *)(tmpbuf + bytes_offset), tasknum * sizeof(task_info_t));
     for (int i = 0; i < tasknum; i++) {
-        printl("task %d: name=%s, store_addr=0x%x, size=%d, entry=0x%x\n",
+        printl("task %d: name=%s, store_addr=0x%x, filesize=%d, memsz=%d, entry=0x%x\n",
                i, tasks[i].task_name, tasks[i].store_addr,
-               tasks[i].task_size, (uint64_t)tasks[i].entry);
+               tasks[i].task_size, tasks[i].task_memsz, (uint64_t)tasks[i].entry);
     }
 }
 
 /************************************************************/
 static void init_pcb(void) {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    char needed_task_name[][32] = {"shell"};
-    int entry;
-    for (int i = 1; i <= sizeof(needed_task_name) / 32; i++) {
-        entry = load_task_img(needed_task_name[i - 1]);
-        initpcb(i, entry, needed_task_name[i - 1], 0, NULL);
-    }
     pcb[0] = pid0pcb[0]; // 初始化 pid0pcb 到 pcb[0]
     INIT_LIST_HEAD(&pcb[0].wait_list);
     INIT_LIST_HEAD(&pcb[0].list);
+    INIT_LIST_HEAD(&pcb[0].used_pageframes);
+    INIT_LIST_HEAD(&pcb[0].swapped_pageframes);
     /* TODO: [p2-task1] remember to initialize 'current_running' */
-    asm volatile("mv tp, %0" : : "r"(&pcb[0])); // 设置主核当前运行的 PCB 为 pid0pcb[0]（本来就是）
+    asm volatile("mv tp, %0" : : "r"(&pcb[0])); // 设置主核当前运行的 PCB 为 pcb[0]
+    char needed_task_name[][32] = {"shell"};
+    for (int i = 1; i <= sizeof(needed_task_name) / 32; i++) {
+        initpcb(i, needed_task_name[i - 1], 0, NULL);
+    }
 }
 
 static void init_syscall(void) {
@@ -121,11 +122,17 @@ int main() {
     if (hartid) {
         // secondary core just setup exception and idle
         lock_kernel();
-        setup_exception(); // 此处还原 stvec 为中断处理入口
+        PTE *physicalPTE = (PTE *)(0xffffffc051000000);
+        PTE *pmd = (PTE *)pa2kva(get_pa(physicalPTE[1]));
+        bzero(pmd + 128, sizeof(PTE) * 8); // 清除之前的物理映射(L1)
+        physicalPTE[1] = 0;                // 取消之前的物理映射(L2)
+        setup_exception();                 // 此处还原 stvec 为中断处理入口
         // 初始化副核的 pid0pcb
         INIT_LIST_HEAD(&pid0pcb[hartid].wait_list);
         INIT_LIST_HEAD(&pid0pcb[hartid].list);
-        asm volatile("mv tp, %0" : : "r"(&pid0pcb[hartid])); // 设置当前运行的 PCB 为 pid0_pcb
+        INIT_LIST_HEAD(&pid0pcb[hartid].used_pageframes);
+        INIT_LIST_HEAD(&pid0pcb[hartid].swapped_pageframes);
+        asm volatile("mv tp, %0" : : "r"(&pid0pcb[hartid])); // 设置当前运行的 PCB 为 pid0pcb[hartid]，与主核不同
         unlock_kernel();
         printk("> [INIT] Core %d initialization succeeded.\n", hartid);
         enable_interrupt();

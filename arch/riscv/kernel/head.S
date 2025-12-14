@@ -16,6 +16,11 @@ ENTRY(_start)
   csrw CSR_SIE, zero
   csrw CSR_SIP, zero
 
+  // enable SUM
+  // 允许内核态访问用户态的内存页
+  li t0, SR_SUM
+  csrs CSR_SSTATUS, t0
+
   li  t2, KER_INIT_SIZE
   bnez a0, secondary
 

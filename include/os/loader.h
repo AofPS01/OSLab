@@ -1,10 +1,10 @@
 #ifndef __INCLUDE_LOADER_H__
 #define __INCLUDE_LOADER_H__
 
+#include <os/sched.h>
 #include <type.h>
 
-uint64_t loadfptr(int phy_store_addr, int gap_size, uint64_t mem_store_addr);
-uint64_t load_task_img(char *taskname);
-uint64_t load_task_img_by_id(int taskid);
+uint64_t load_task_img(char *taskname, pcb_t *pcb);
+uint64_t load_task_img_by_id(int taskid, pcb_t *pcb);
 
 #endif

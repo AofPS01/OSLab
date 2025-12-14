@@ -25,10 +25,13 @@ pcb_t pid0pcb[NR_CPUS] = {
         .kernel_stack_base = pid0pcb_stack[0],
         .user_sp = pid0pcb_stack[0],
         .user_stack_base = pid0pcb_stack[0],
-        .status = TASK_UNUSED,
         .cpu_id = HART0,
-        .mask = 3},
-    [1] = {.pid = 0, .kernel_sp = pid0pcb_stack[1], .kernel_stack_base = pid0pcb_stack[1], .user_sp = pid0pcb_stack[1], .user_stack_base = pid0pcb_stack[1], .status = TASK_UNUSED, .cpu_id = HART1, .mask = 3},
+        .mask = 3,
+        .pgdir = 0xffffffc051000000, // pa2kva(PGDIR_PA)，当前是内核态，所以页表基址为内核页表
+        .status = TASK_UNUSED},
+    [1] = {.pid = 0, .kernel_sp = pid0pcb_stack[1], .kernel_stack_base = pid0pcb_stack[1], .user_sp = pid0pcb_stack[1], .user_stack_base = pid0pcb_stack[1], .cpu_id = HART1, .mask = 3,
+           .pgdir = 0xffffffc051000000, // pa2kva(PGDIR_PA)，当前是内核态，所以页表基址为内核页表
+           .status = TASK_UNUSED},
 }; // 每个核的pid0pcb
 
 // ready queue to run
@@ -98,24 +101,26 @@ void init_pcb_stack(
     printl("argc = %d\n", argc);
     if (argc) // 有参数需要传递
     {
-        sp -= sizeof(ptr_t) * (argc + 1); // argv数组空间
-        ptr_t argv_base = sp;
+        sp -= sizeof(ptr_t) * (argc + 1);         // argv数组空间
+        ptr_t argv_base_store = sp;               // argv_base_store存放argv数组的起始地址
+        ptr_t argv_base = va2kva(sp, pcb->pgdir); // argv_base存放argv数组的起始地址
+        // TODO:[p4-task3] 后续需要增加对换页的支持
         for (int i = 0; i < argc; i++) {
             printl("argv[%d] = %s\n", i, argv[i]);
-            sp -= strlen(argv[i]) + 1;      // 字符串空间
-            strcpy((char *)sp, argv[i]);    // 拷贝字符串到用户栈
-            *((ptr_t *)argv_base + i) = sp; // 设置argv[i]
+            sp -= strlen(argv[i]) + 1;                       // 字符串空间
+            strcpy((char *)va2kva(sp, pcb->pgdir), argv[i]); // 拷贝字符串到用户栈
+            *((ptr_t *)argv_base + i) = sp;                  // 设置argv[i]
         }
         *((ptr_t *)argv_base + argc) = 0; // argv[argc] = NULL
-        while (sp % 16)
-            sp--;                             // 栈 16 字节对齐(128 bits)
-        pt_regs->regs[10] = (reg_t)argc;      // 设置 a0 为 argc
-        pt_regs->regs[11] = (reg_t)argv_base; // 设置 a1 为 argv
+        while (sp % 16)                   // 栈 16 字节对齐(128 bits)
+            sp--;
+        pt_regs->regs[10] = (reg_t)argc;            // 设置 a0 为 argc
+        pt_regs->regs[11] = (reg_t)argv_base_store; // 设置 a1 为 argv
     }
-    pt_regs->regs[2] = (reg_t)sp;                  // 设置 sp 为用户栈指针
-    pt_regs->regs[4] = (reg_t)pcb;                 // tp 指向当前进程 PCB
-    pt_regs->sepc = (reg_t)entry_point;            // 设置程序入口地址
-    pt_regs->sstatus = (reg_t)(SR_SPIE & ~SR_SPP); // 设置 sstatus，启用用户态中断
+    pt_regs->regs[2] = (reg_t)sp;                             // 设置 sp 为用户栈指针
+    pt_regs->regs[4] = (reg_t)pcb;                            // tp 指向当前进程 PCB
+    pt_regs->sepc = (reg_t)entry_point;                       // 设置程序入口地址
+    pt_regs->sstatus = (reg_t)((SR_SPIE & ~SR_SPP) | SR_SUM); // 设置 sstatus，启用用户态中断，并保证内核态能访问用户态地址
     //（1）SPP表明进入S态之前的模式：当之前为user模式，则为0，其他为1
     //（2）SIE使能S态的全局中断。为0时S态的中断不发生；
     //     当运行在U态，SIE中的值被忽略，S态中断使能总被允许；
@@ -139,18 +144,33 @@ void init_pcb_stack(
     pcb->user_sp = (reg_t)sp;            // 设置用户栈指针指向用户栈顶
 }
 
-pid_t initpcb(int i, ptr_t entry, char *name, int argc, char **argv) {
+pid_t initpcb(int i, char *name, int argc, char **argv) {
+    // 我们认为，pcb[i]的所有资源都是空闲的，均被回收，可以直接使用
     pcb_used[i] = 1;
     pcb[i].pid = process_id++;
     pcb[i].status = TASK_READY;
     pcb[i].cpu_id = -1; // 初始时不绑定任何核
     pcb[i].mask = 3;    // 初始时可运行在所有核
-    // init_pcb_stack(
-    //     allocKernelPage(1) + PAGE_SIZE,
-    //     allocUserPage(1) + PAGE_SIZE,
-    //     entry,
-    //     pcb + i,
-    //     argc, argv);
+    INIT_LIST_HEAD(&pcb[i].used_pageframes);
+    INIT_LIST_HEAD(&pcb[i].swapped_pageframes);
+    if (!pcb[i].pgdir) {
+        // 分配 L2 页表空间(注意，是申请了空间，能容纳512个页表项，但还没有初始化)
+        pcb[i].pgdir = allocPage(1);
+    }
+    clear_pgdir(pcb[i].pgdir); // 清空 L2 的所有页表项
+
+    // 共享内核空间页表项/构建内核映射，以保证用户进程能运行内核态代码
+    share_pgtable(pcb[i].pgdir, current_running->pgdir);
+
+    alloc_page_helper(USER_STACK_ADDR - PAGE_SIZE, pcb + i); // 为用户栈分配一页物理内存并映射到页表
+
+    ptr_t entry = load_task_img(name, &pcb[i]);
+    init_pcb_stack(
+        allocPage(1) + PAGE_SIZE, // 用户进程内核态运行时环境
+        USER_STACK_ADDR,
+        entry,
+        pcb + i,
+        argc, argv);
     INIT_LIST_HEAD(&pcb[i].list);
     INIT_LIST_HEAD(&pcb[i].wait_list);
     list_add_tail(&pcb[i].list, &ready_queue);
@@ -191,6 +211,14 @@ void do_scheduler(void) {
     }
     current_running->cpu_id = hartid;
     current_running->status = TASK_RUNNING;
+
+    // [P4-TASK1] switch page table at switching process
+    set_satp(
+        SATP_MODE_SV39,
+        current_running->pid,
+        kva2pa(current_running->pgdir) >> NORMAL_PAGE_SHIFT);
+    local_flush_tlb_all();
+    local_flush_icache_all();
 
     // TODO: [p2-task1] switch_to current_running
     switch_to(prev, current_running);
@@ -241,11 +269,6 @@ void do_unblock(list_node_t *pcb_node) {
 
 // [p3-task1] syscall related.
 pid_t do_exec(char *name, int argc, char **argv) {
-    ptr_t entry = load_task_img(name);
-    if (!entry) {
-        printl("Error: load task image %s failed!\n", name);
-        return 0;
-    }
     // find a free pcb (scan from 1..NUM_MAX_TASK-1)
     int i;
     for (i = 1; i < NUM_MAX_TASK; i++) {
@@ -253,12 +276,13 @@ pid_t do_exec(char *name, int argc, char **argv) {
             break;
     }
     if (i == NUM_MAX_TASK) {
+        // 后续可增加随机替换策略
         printl("Error: no free pcb for new task %s!\n", name);
         return 0;
     }
     if (argv[argc - 1][0] == '&' && argv[argc - 1][1] == '\0')
         argc--; // remove '&' from argv
-    initpcb(i, entry, name, argc, argv);
+    initpcb(i, name, argc, argv);
     pcb[i].mask = current_running->mask; // 继承父进程的绑核设置
     return pcb[i].pid;
 }

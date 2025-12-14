@@ -49,12 +49,12 @@ static void ARRTIBUTE_BOOTKERNEL setup_vm() {
     // map all physical memory
     PTE *early_pgdir = (PTE *)PGDIR_PA;
     for (uint64_t kva = 0xffffffc050000000lu;
-         kva < 0xffffffc060000000lu; kva += 0x200000lu) {
+         kva < 0xffffffc060000000lu; kva += 0x200000lu) {   // ..._1|100_0000_01|01_0000_000|0(9)|0(12)
         map_page(kva, kva2pa(kva), early_pgdir);
     }
     // map boot address
-    for (uint64_t pa = 0x50000000lu; pa < 0x51000000lu;
-         pa += 0x200000lu) {
+    for (uint64_t pa = 0x50000000lu; pa < 0x51000000lu; pa += 0x200000lu) { // 1|01_0000_000|0(9)|0(12)
+        // 注意！这里为临时映射，映射的是物理地址。可能会与用户态内存映射冲突
         map_page(pa, pa, early_pgdir);
     }
     enable_vm();

@@ -26,24 +26,35 @@
 #ifndef MM_H
 #define MM_H
 
+#include <os/list.h>
+#include <os/sched.h>
 #include <pgtable.h>
 #include <type.h>
 
 #define MAP_KERNEL 1
 #define MAP_USER 2
 #define MEM_SIZE 32
-#define PAGE_SIZE 4096 // 4K
-#define INIT_KERNEL_STACK 0xffffffc052000000
-// 内核内存分配起始地址，我打算将pid0pcb的栈地址放在这之前（0x50200000-0x50500000）
-#define FREEMEM_KERNEL INIT_KERNEL_STACK
+#define PAGE_SIZE 4096                       // 4K
+#define INIT_KERNEL_STACK 0xffffffc051000000 // initial kernel stack physical address
+#define FREEMEM_KERNEL 0xffffffc052000000    // kernel free memory start address
+#define MAX_FREE_PAGE 1024                   // max free page number
 
 /* Rounding; only works for n = power of two */
 #define ROUND(a, n) (((((uint64_t)(a)) + (n) - 1)) & ~((n) - 1))
 #define ROUNDDOWN(a, n) (((uint64_t)(a)) & ~((n) - 1))
 
+typedef struct pagescontrol {
+    list_node_t list;
+    ptr_t va;         // 不同的进程，其 va 可能相同，为实际执行时程序使用的地址
+    ptr_t kva;        // 但内核态虚拟地址 kva 一定不同，存储这些程序的各种数据
+    pcb_t *owner_pcb; // 该页所属的进程控制块
+} pgctrl_t;
+
 extern ptr_t allocPage(int numPage);
 // TODO [P4-task1] */
 void freePage(ptr_t baseAddr);
+void init_pages_lists();
+ptr_t alloc(ptr_t va, pcb_t *pcb); // 由根据申请的进程，及其申请的虚拟地址，分配物理页，返回内核虚拟地址
 
 // #define S_CORE
 // NOTE: only need for S-core to alloc 2MB large page
@@ -59,7 +70,7 @@ extern ptr_t allocLargePage(int numPage);
 // TODO [P4-task1] */
 extern void *kmalloc(size_t size);
 extern void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir);
-extern uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir);
+extern uintptr_t alloc_page_helper(uintptr_t va, pcb_t *pcb);
 
 // TODO [P4-task4]: shm_page_get/dt */
 uintptr_t shm_page_get(int key);

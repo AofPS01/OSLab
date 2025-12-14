@@ -55,7 +55,8 @@
    * Disable the FPU to detect illegal usage of floating point in kernel
    * space.
    */
-  li t0, SR_SUM | SR_FS
+  # li t0, SR_SUM | SR_FS
+  li t0, SR_FS  // 仅禁用 FPU，允许内核态访问用户态内存，以实现某些系统调用
   csrc CSR_SSTATUS, t0
 
   /* TODO: [p2-task3] save sstatus, sepc, stval and scause on kernel stack */

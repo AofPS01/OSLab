@@ -11,6 +11,7 @@
 typedef uint64_t hartid_t;
 
 extern spin_lock_t kernel_lock;
+extern int kernel_lock_holder;
 
 extern void smp_init();
 extern void wakeup_other_hart();

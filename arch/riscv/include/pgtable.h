@@ -44,7 +44,8 @@ static inline void set_satp(
  * PTE format:
  * | XLEN-1  10 | 9             8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0
  *       PFN      reserved for SW   D   A   G   U   X   W   R   V
- *///0x51002      0             0   0   0   0   0   0   0   0   1
+ */
+//0x51002      0             0   0   0   0   0   0   0   0   1
 
 #define _PAGE_ACCESSED_OFFSET 6
 
@@ -61,6 +62,9 @@ static inline void set_satp(
 #define _PAGE_PFN_SHIFT 10lu
 
 #define VA_MASK ((1lu << 39) - 1)
+#define VPN_MASK ((1lu << 9) - 1)
+#define OFFSET_MASK ((1lu << 12) - 1)
+#define KVA_MASK 0xffffffc000000000lu
 
 #define PPN_BITS 9lu
 #define NUM_PTE_ENTRY (1 << PPN_BITS)
@@ -73,13 +77,13 @@ typedef uint64_t PTE;
 static inline uintptr_t kva2pa(uintptr_t kva) { // 通过平移实现
     /* TODO: [P4-task1] */
     // 由于是kernel virtual addr，以0xffff_ffc0_0000_0000开头
-    return kva & (~0xffffffc000000000lu); // 去掉高位的虚拟地址部分
+    return kva & (~KVA_MASK); // 去掉高位的虚拟地址部分
 }
 
 /* 将 physical addr 翻译为 kernel virtual addr */
 static inline uintptr_t pa2kva(uintptr_t pa) {
     /* TODO: [P4-task1] */
-    return pa | 0xffffffc000000000lu; // 加上高位的虚拟地址部分
+    return pa | KVA_MASK; // 加上高位的虚拟地址部分
 }
 
 /* 从页表项 entry 中得到物理页地址 */
@@ -96,7 +100,7 @@ static inline long get_pfn(PTE entry) {
 /* 设置页表项 entry 的 PFN */
 static inline void set_pfn(PTE *entry, uint64_t pfn) {
     /* TODO: [P4-task1] */
-    *entry &= ((1lu << _PAGE_PFN_SHIFT) - 1); // 先清除原有的PFN部分
+    *entry &= ((1lu << _PAGE_PFN_SHIFT) - 1); // 先清除原有的PFN部分，仍保有控制位
     *entry |= (pfn << _PAGE_PFN_SHIFT);       // 设置新的PFN部分
 }
 
@@ -116,6 +120,43 @@ static inline void clear_pgdir(uintptr_t pgdir_addr) {
     for (int i = 0; i < NORMAL_PAGE_SIZE >> 3; i++) { // 按 8 字节清零，共计 512 个页表项
         ((long *)pgdir_addr)[i] = 0;
     }
+}
+
+static inline uintptr_t va2kva(uintptr_t va, uintptr_t pgdir_va) {
+    /* TODO: [P4-task1] */
+    va &= VA_MASK;
+    uint64_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & VPN_MASK;
+
+    PTE *pagedir2 = (PTE *)pgdir_va;
+    if (!get_attribute(pagedir2[vpn2], _PAGE_PRESENT)) {
+        // no such entry
+        return 0;
+    } else if (get_attribute(pagedir2[vpn2], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+        // pa found
+        return pa2kva(get_pa(pagedir2[vpn2]) + (va & OFFSET_MASK));
+    }
+
+    PTE *pagedir1 = (PTE *)pa2kva(get_pa(pagedir2[vpn2]));
+    if (!get_attribute(pagedir1[vpn1], _PAGE_PRESENT)) {
+        // no such entry
+        return 0;
+    } else if (get_attribute(pagedir1[vpn1], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+        // pa found
+        return pa2kva(get_pa(pagedir1[vpn1]) + (va & OFFSET_MASK));
+    }
+
+    PTE *pagedir0 = (PTE *)pa2kva(get_pa(pagedir1[vpn1]));
+    if (!get_attribute(pagedir0[vpn0], _PAGE_PRESENT)) {
+        // no such entry
+        return 0;
+    } else if (get_attribute(pagedir0[vpn0], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+        // pa found
+        return pa2kva(get_pa(pagedir0[vpn0]) + (va & OFFSET_MASK));
+    }
+
+    return 0;
 }
 
 #endif // PGTABLE_H
