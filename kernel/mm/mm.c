@@ -1,10 +1,13 @@
 #include <os/mm.h>
+#include <os/task.h>
 #include <printk.h>
 
 // NOTE: A/C-core
 static ptr_t kernMemCurr = FREEMEM_KERNEL;
 pgctrl_t ctrld_pg[MAX_FREE_PAGE]; // pages under control
+spgctrl_t swps[MAX_SWAP_PAGE];    // swapped pages under control
 list_head freepages_head;
+list_head swaparea_head;
 
 ptr_t allocPage(int numPage) { // 从自由内存池中分配连续的 numPage 个 4K 页
     // align PAGE_SIZE
@@ -15,22 +18,76 @@ ptr_t allocPage(int numPage) { // 从自由内存池中分配连续的 numPage �
 
 void init_pages_lists() {
     INIT_LIST_HEAD(&freepages_head);
+    INIT_LIST_HEAD(&swaparea_head);
     // 初始化空闲页链表
     for (int i = 0; i < MAX_FREE_PAGE; i++) {
-        ctrld_pg[i].kva = FREEMEM_KERNEL + i * PAGE_SIZE;
+        ctrld_pg[i].kva = allocPage(1); // 分配一页物理内存，并映射到内核虚拟地址空间
+        ctrld_pg[i].va = 0;
+        ctrld_pg[i].owner = -1;
+        ctrld_pg[i].owner_pcb = NULL;
         list_add_tail(&ctrld_pg[i].list, &freepages_head); // 加入空闲链表
+    }
+
+    int imgsize = *(int *)(0x502001f0); // get image size from boot info, already aligned in createimg.c
+    int cnt = imgsize / PAGE_SIZE;
+    for (int i = 0; i < MAX_SWAP_PAGE; i++) {
+        swps[i].blkid = cnt;
+        cnt += PAGE_SIZE / SECTOR_SIZE;
+        swps[i].va = 0;
+        swps[i].owner = -1;
+        list_add_tail(&swps[i].list, &swaparea_head); // 加入交换区链表
     }
 }
 
-// ptr_t alloc(){
+static inline void pf_list_print(list_head *listptr) {
+    list_node_t *next = listptr;
+    while ((next = next->next) != listptr) {
+        printl("kva 0x%x ", list_entry(next, pgctrl_t, list)->kva); // kva约等于物理地址pa，使用%x打印低32位足矣
+        printl("owener %d ", list_entry(next, pgctrl_t, list)->owner);
+        printl("va 0x%lx ", list_entry(next, pgctrl_t, list)->va);
+        printl("\n");
+    }
+}
 
-// }
+ptr_t alloc2pcb(uintptr_t va, pcb_t *pcb) {
+    printl("[IN alloc]\n");
+    if (list_empty(&freepages_head)) {
+        printl("Error: no free page for alloc2pcb!\n");
+        return 0;
+    }
+    list_node_t *node = list_pop(&freepages_head);
+    pgctrl_t *newpage = list_entry(node, pgctrl_t, list);
+    newpage->va = va & VA_MASK;
+    newpage->owner = pcb->pid;
+    newpage->owner_pcb = pcb;
+    list_add_tail(&newpage->list, &pcb->used_pageframes);
+    pf_list_print(&pcb->used_pageframes);
+    printl("[LEAVE alloc]\n\n");
+    return newpage->kva; // 返回分配的连续页的起始内核虚拟地址
+}
+
+void free_pcb_pgs(pcb_t *pcb) {
+    printl("[IN free_pcb_pgs] pid %d\n", pcb->pid);
+    // 释放该pcb所拥有的物理页
+    pgctrl_t *pg, *nxtpg;
+    list_for_each_entry_safe(pg, nxtpg, &pcb->used_pageframes, list) { // 保证在遍历过程中可以安全地删除节点
+        printl("Free page kva 0x%x va 0x%lx owner %d\n", pg->kva, pg->va, pg->owner);
+        list_delete(&pg->list); // 从 pcb 的已用页链表中删除该页
+        // 回收到空闲页链表中
+        pg->va = 0;
+        pg->owner = -1;
+        pg->owner_pcb = NULL;
+        list_add_tail(&pg->list, &freepages_head);
+    }
+    pf_list_print(&pcb->used_pageframes);
+    printl("[LEAVE free_pcb_pgs]\n\n");
+}
 
 static inline void print_va_at_pgdir(uintptr_t va, uintptr_t pgdir_va) {
     va &= VA_MASK;
-    uint64_t vpn2 = va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS);
-    uint64_t vpn1 = (vpn2 << PPN_BITS) ^ (va >> (NORMAL_PAGE_SHIFT + PPN_BITS));
-    uint64_t vpn0 = (vpn2 << (PPN_BITS + PPN_BITS)) ^ (vpn1 << PPN_BITS) ^ (va >> (NORMAL_PAGE_SHIFT));
+    uint64_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & VPN_MASK;
 
     printl("va    %lx\n", va);
     printl("vpn2  %lx\n", vpn2);
@@ -120,7 +177,7 @@ uintptr_t alloc_page_helper(uintptr_t va, pcb_t *pcb) {
     PTE *pagedir2 = (PTE *)pcb->pgdir;
     if (!get_attribute(pagedir2[vpn2], _PAGE_PRESENT)) {
         // alloc a new L2 page directory
-        set_pfn(&pagedir2[vpn2], kva2pa(allocPage(1)) >> NORMAL_PAGE_SHIFT);
+        set_pfn(&pagedir2[vpn2], kva2pa(alloc2pcb(0, pcb)) >> NORMAL_PAGE_SHIFT);
         set_attribute(&pagedir2[vpn2], _PAGE_PRESENT); // 对非叶子页表项，只需设置 PRESENT 位（Valid）
         clear_pgdir(pa2kva(get_pa(pagedir2[vpn2])));
     }
@@ -128,7 +185,7 @@ uintptr_t alloc_page_helper(uintptr_t va, pcb_t *pcb) {
     PTE *pagedir1 = (PTE *)pa2kva(get_pa(pagedir2[vpn2]));
     if (!get_attribute(pagedir1[vpn1], _PAGE_PRESENT)) {
         // alloc a new L1 page directory
-        set_pfn(&pagedir1[vpn1], kva2pa(allocPage(1)) >> NORMAL_PAGE_SHIFT);
+        set_pfn(&pagedir1[vpn1], kva2pa(alloc2pcb(0, pcb)) >> NORMAL_PAGE_SHIFT);
         set_attribute(&pagedir1[vpn1], _PAGE_PRESENT); // 对非叶子页表项，只需设置 PRESENT 位（Valid）
         clear_pgdir(pa2kva(get_pa(pagedir1[vpn1])));
     }
@@ -136,7 +193,7 @@ uintptr_t alloc_page_helper(uintptr_t va, pcb_t *pcb) {
     PTE *pagedir0 = (PTE *)pa2kva(get_pa(pagedir1[vpn1]));
     // if (!get_attribute(pagedir0[vpn0], _PAGE_PRESENT)) {
     // 分配一个实际的、存放数据的物理页框给 L0 页表项
-    set_pfn(&pagedir0[vpn0], kva2pa(allocPage(1)) >> NORMAL_PAGE_SHIFT);
+    set_pfn(&pagedir0[vpn0], kva2pa(alloc2pcb(va, pcb)) >> NORMAL_PAGE_SHIFT);
     set_attribute(&pagedir0[vpn0], _PAGE_PRESENT |                             // Valid
                                        _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC | // R/W/X
                                        _PAGE_USER |                            // User accessible
@@ -146,7 +203,7 @@ uintptr_t alloc_page_helper(uintptr_t va, pcb_t *pcb) {
 
     print_va_at_pgdir(va, pcb->pgdir);
     local_flush_tlb_all();
-    printl("[LEAVE alloc_page_helper]\n");
+    printl("[LEAVE alloc_page_helper]\n\n");
 
     return pa2kva(get_pa(pagedir0[vpn0])); // 返回该物理页对应的内核虚拟地址
 }

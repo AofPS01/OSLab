@@ -38,6 +38,7 @@
 #define INIT_KERNEL_STACK 0xffffffc051000000 // initial kernel stack physical address
 #define FREEMEM_KERNEL 0xffffffc052000000    // kernel free memory start address
 #define MAX_FREE_PAGE 1024                   // max free page number
+#define MAX_SWAP_PAGE 256                    // max swap page number
 
 /* Rounding; only works for n = power of two */
 #define ROUND(a, n) (((((uint64_t)(a)) + (n) - 1)) & ~((n) - 1))
@@ -45,16 +46,27 @@
 
 typedef struct pagescontrol {
     list_node_t list;
-    ptr_t va;         // 不同的进程，其 va 可能相同，为实际执行时程序使用的地址
-    ptr_t kva;        // 但内核态虚拟地址 kva 一定不同，存储这些程序的各种数据
+    ptr_t va;         // 不同的进程，其 va 可能相同，为实际执行时程序使用的地址。用作调试信息。
+    ptr_t kva;        // 但内核态虚拟地址 kva 一定不同，存储这些程序的各种数据。这里kva约等于物理地址pa
+    pid_t owner;      // 该页所属的进程id
     pcb_t *owner_pcb; // 该页所属的进程控制块
-} pgctrl_t;
+} pgctrl_t;           // 在内存的视角下
+
+typedef struct swapedpages {
+    list_node_t list;
+    int blkid;   // 该页在交换区中的索引
+    pid_t owner; // 该页所属的进程id
+    ptr_t va;    // 该页对应的虚拟地址，用作调试信息
+} spgctrl_t;     // 在SD卡的视角下
 
 extern ptr_t allocPage(int numPage);
 // TODO [P4-task1] */
 void freePage(ptr_t baseAddr);
 void init_pages_lists();
-ptr_t alloc(ptr_t va, pcb_t *pcb); // 由根据申请的进程，及其申请的虚拟地址，分配物理页，返回内核虚拟地址
+ptr_t alloc2pcb(uintptr_t va, pcb_t *pcb); // 由根据申请的进程，及其申请的虚拟地址，分配物理页，返回内核虚拟地址
+void free_pcb_pgs(pcb_t *pcb);
+extern list_head freepages_head;
+extern list_head swaparea_head;
 
 // #define S_CORE
 // NOTE: only need for S-core to alloc 2MB large page

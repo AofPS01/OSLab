@@ -19,13 +19,12 @@
 #define TASK_NUM_LOC 0x1f8  // int tasknum stored at 0x1f8
 #define TASK_INFO_LOC 0x1f4 // task info array stored at 0x1f4
 #define BATCH_TASK_MAXNUM 32
-#define FILE_STORE_FLAG 0x1f0
-// regard it as an unsigned int number (4 bytes)
-// bit 0 : whether there is a batch file (1: yes, 0: no)
+#define IMAGE_SIZE_LOC 0x1f0
 
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
 /* TODO: [p1-task4] design your own task_info_t */
+/* Edited in [P4-TASK1] */
 typedef struct {
     int store_addr; // physical address to load the task (4 bytes)
     int pfilesz;    // max is 2GB, 4 bytes
@@ -35,19 +34,8 @@ typedef struct {
     char task_name[TASK_NAME_MAXLEN];
 } task_info_t; // occupies 32 bytes
 
-// typedef struct {
-//     char batchname[TASK_NAME_MAXLEN];   // batchname[15] = batch tasks num
-// } batch_name_t; // each task name occupies 16 bytes
-
-// typedef struct {
-//     batch_name_t tasks[BATCH_TASK_MAXNUM];
-// } batch_file_t;
-
 #define TASK_MAXNUM 16
 static task_info_t taskinfo[TASK_MAXNUM];
-// static batch_file_t batchfile;
-// static batch_name_t batches[BATCH_TASK_MAXNUM];
-static unsigned int flag = 0;
 
 /* structure to store command line options */
 static struct {
@@ -129,7 +117,7 @@ static void create_image(int nfiles, char *files[]) {
         if (taskidx >= 0 && taskidx < TASK_MAXNUM) {
             taskinfo[taskidx].store_addr = phyaddr;
             taskinfo[taskidx].pfilesz = 0; // to be updated when writing segments
-            taskinfo[taskidx].pmemsz = 0; // to be updated when writing segments
+            taskinfo[taskidx].pmemsz = 0;  // to be updated when writing segments
             taskinfo[taskidx].reserved = 0;
             taskinfo[taskidx].entry = get_entrypoint(ehdr);
             strncpy(taskinfo[taskidx].task_name, *files, TASK_NAME_MAXLEN - 1);
@@ -266,27 +254,20 @@ static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinf
     fseek(img, TASK_INFO_LOC, SEEK_SET);
     fwrite(phyaddr, sizeof(int), 1, img); // Write 4 bytes
 
-    // 5. Write File Store Flag to FILE_STORE_FLAG (0x1f0)
-    fseek(img, FILE_STORE_FLAG, SEEK_SET);
-    fwrite(&flag, sizeof(unsigned int), 1, img); // Write 4 bytes
-
-    // 6. Write Task Info Array
+    // 5. Write Task Info Array
     fseek(img, *phyaddr, SEEK_SET);
-    /*debug
-    // printf("end of img before writing task info: 0x%04x\n", *phyaddr);
-    // for (int i = 0; i < tasknum; i++) {
-    //     printf("task %d: name=%s, store_addr=0x%x, size=%d, entry=0x%x\n",
-    //            i, taskinfo[i].task_name, taskinfo[i].store_addr,
-    //            taskinfo[i].pfilesz, (unsigned int)taskinfo[i].entry);
-    // }
-    */
     fwrite(taskinfo, sizeof(task_info_t), tasknum, img); // Write tasknum * 40 bytes
     *phyaddr += tasknum * sizeof(task_info_t);
 
-    // 7. Final Padding to make the image size a multiple of sector size
+    // 6. Final Padding to make the image size a multiple of sector size
     fseek(img, 0, SEEK_END);
     int imgsize = ftell(img);
-    write_padding(img, phyaddr, SECTOR_SIZE * NBYTES2SEC(imgsize));
+    int aligned_imgsize = NBYTES2SEC(imgsize) * SECTOR_SIZE;
+    write_padding(img, phyaddr, aligned_imgsize);
+
+    // 7. Write File Store Flag to IMAGE_SIZE_LOC (0x1f0)
+    fseek(img, IMAGE_SIZE_LOC, SEEK_SET);
+    fwrite(&aligned_imgsize, sizeof(int), 1, img); // Write 4 bytes
 
     // 8. Write Boot Signature (0x55aa) to BOOT_LOADER_SIG_OFFSET (0x1fe)
     fseek(img, BOOT_LOADER_SIG_OFFSET, SEEK_SET);
@@ -295,7 +276,7 @@ static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinf
 
     printf("os_size: %u bytes, %hu sectors\n", (int)nbytes_kernel, os_size);
     printf("tasknum: %hu\n", tasknum);
-    printf("Image creation completed, total size: %d bytes\n", *phyaddr);
+    printf("Image creation completed, total size: %d bytes\n", imgsize);
 }
 
 /* print an error message and exit */

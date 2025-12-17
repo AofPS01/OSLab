@@ -149,6 +149,9 @@ int main() {
     // Init task information (〃'▽'〃)
     init_task_info();
 
+    // Initialize physical memory management (o゜▽゜)o☆
+    init_pages_lists();
+
     // Init Process Control Blocks |•'-'•) ✧
     init_pcb();
     printk("> [INIT] PCB initialization succeeded.\n");

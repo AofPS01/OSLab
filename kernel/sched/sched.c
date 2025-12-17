@@ -155,18 +155,26 @@ pid_t initpcb(int i, char *name, int argc, char **argv) {
     INIT_LIST_HEAD(&pcb[i].swapped_pageframes);
     if (!pcb[i].pgdir) {
         // 分配 L2 页表空间(注意，是申请了空间，能容纳512个页表项，但还没有初始化)
-        pcb[i].pgdir = allocPage(1);
+        pcb[i].pgdir = alloc2pcb(0, pcb + i);
     }
     clear_pgdir(pcb[i].pgdir); // 清空 L2 的所有页表项
 
     // 共享内核空间页表项/构建内核映射，以保证用户进程能运行内核态代码
     share_pgtable(pcb[i].pgdir, current_running->pgdir);
 
+    // ptr_t kernel_stack;
+    // if (!pcb[i].kernel_stack_base) {
+    //     // 分配内核栈空间，该部分不回收，而是重用
+    //     kernel_stack = allocPage(1) + PAGE_SIZE;
+    // } else {
+    //     kernel_stack = pcb[i].kernel_stack_base;
+    // }
+
     alloc_page_helper(USER_STACK_ADDR - PAGE_SIZE, pcb + i); // 为用户栈分配一页物理内存并映射到页表
 
     ptr_t entry = load_task_img(name, &pcb[i]);
     init_pcb_stack(
-        allocPage(1) + PAGE_SIZE, // 用户进程内核态运行时环境
+        alloc2pcb(0, pcb + i) + PAGE_SIZE, // 用户进程内核态运行时环境
         USER_STACK_ADDR,
         entry,
         pcb + i,
@@ -301,8 +309,10 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
     for (int i = 1; i < NUM_MAX_TASK; i++) {
         if (pcb[i].status != TASK_UNUSED) {
             if (pcb[i].pid == pid) {
-                pcb[i].status = TASK_ZOMBIE;
                 list_delete(&pcb[i].list); // 将其从就绪队列中删除
+                pcb[i].status = TASK_ZOMBIE;
+                // pcb内存资源的回收在定时器中断时进行，以应对双核时一核kill另一核进程的问题
+                // 但是换页部分需要在这里进行回收（抛弃已存至交换区的页面）
 
                 // 回收互斥锁资源
                 for (int j = 0; j < LOCK_NUM; j++) {
@@ -311,9 +321,6 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
                         do_mutex_lock_cleanup(j);
                     }
                 }
-
-                // 回收PCB
-                pcb_used[i] = 0;
 
                 // 唤醒等待该进程的任务
                 list_node_t *node;
