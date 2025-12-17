@@ -14,6 +14,7 @@ void init_locks(void) {
         INIT_LIST_HEAD(&mlocks[i].block_queue); // 初始化等待队列
         mlocks[i].key = -1;                     /* -1 表示未分配 */
         mlocks[i].owner = -1;                   /* -1 表示无拥有者 */
+        mlocks[i].masters = 0;                  /* 引用计数初始化为0 */
     }
 }
 
@@ -45,8 +46,8 @@ int do_mutex_lock_init(int key) {
     // 如果已有相同 key 的锁，直接返回其索引
     for (int i = 0; i < LOCK_NUM; i++) {
         spin_lock_acquire(&mlocks[i].guard); // 获取自旋锁，保护下面的字段(含读写)
-        if (mlocks[i].key == key) {
-            mlocks[i].owner = -1; // 重置拥有者（初始化不包分配）
+        if (mlocks[i].masters > 0 && mlocks[i].key == key) {
+            mlocks[i].masters++; // 增加引用计数
             spin_lock_release(&mlocks[i].guard);
             return i; // 返回已有锁的索引
         }
@@ -56,7 +57,8 @@ int do_mutex_lock_init(int key) {
     // 否则找到一个未分配的锁槽（key == -1）并分配
     for (int i = 0; i < LOCK_NUM; i++) {
         spin_lock_acquire(&mlocks[i].guard); // 获取自旋锁，保护下面的字段(含读写)
-        if (mlocks[i].key == -1) {           // 保证锁不相同
+        if (mlocks[i].masters == 0) {        // 保证锁不相同
+            mlocks[i].masters++;             // 增加引用计数
             mlocks[i].key = key;             // 设置锁的 key
             mlocks[i].owner = -1;            // 初始化无拥有者
             /* 确保等待队列已初始化（通常在 init_locks 已完成） */
@@ -83,18 +85,14 @@ void do_mutex_lock_acquire(int mlock_idx) {
     // 获取保护锁，防止锁状态被修改
     spin_lock_acquire(&lock->guard); // 放在外层是因为从 do_block 回来后默认会持有该锁
     /* 尝试获取锁：如果失败则将自己加入等待队列并阻塞，唤醒后重试 */
-    while (1) {
-        if (spin_lock_try_acquire(&lock->lock)) { // 尝试获取锁
-            /* 成功获得锁 */
-            lock->owner = current_running->pid; // 记录拥有者 PID
-            spin_lock_release(&lock->guard);
-            return;
-        }
-
-        /* 未能获得锁：把当前 PCB 加入等待队列并阻塞，阻塞后会被调度器切换出 */
+    if (spin_lock_try_acquire(&lock->lock)) { // 尝试获取锁
+        /* 成功获得锁 */
+        lock->owner = current_running->pid; // 记录拥有者 PID
+    } else {
+        /* 未能获得锁：把当前 PCB 加入等待队列并阻塞 */
         do_block(&current_running->list, &lock->block_queue, &lock->guard);
-        /* 被唤醒后循环重试获取锁 */
     }
+
     spin_lock_release(&lock->guard);
 }
 
@@ -105,41 +103,29 @@ void do_mutex_lock_release(int mlock_idx) {
     mutex_lock_t *lock = &mlocks[mlock_idx];
 
     spin_lock_acquire(&lock->guard); // 获取保护锁，防止锁状态被修改
-    /* 释放锁：先将状态置为 UNLOCKED，再唤醒等待队列中的一个任务（如果有）。
-     * 这样被唤醒的任务在重试时可以竞争获取锁。
-     */
-    spin_lock_release(&lock->lock); // 先释放锁
-    lock->owner = -1;               // 重置拥有者 PID
 
-    if (!list_empty(&lock->block_queue)) {
+    list_node_t *node_to_be_unblocked = list_pop(&lock->block_queue);
+    if (node_to_be_unblocked) {
         /* 唤醒队列中的一个任务 */
-        list_node_t *node_to_be_unblocked = list_pop(&lock->block_queue);
+        lock->owner = list_entry(node_to_be_unblocked, pcb_t, list)->pid; // 更新拥有者 PID
         do_unblock(node_to_be_unblocked);
     } else {
-        lock->key = -1; // 如果没有等待者，重置锁为未分配状态
+        lock->owner = -1;               // 无拥有者
+        spin_lock_release(&lock->lock); // 释放锁
     }
     spin_lock_release(&lock->guard); // 释放保护锁
 }
 
 // 清理互斥锁：释放所有等待者并重置锁状态 // 被动调用（如进程退出时，此时交由内核处理）
 void do_mutex_lock_cleanup(int mlock_idx) {
-    assert(mlock_idx >= 0 && mlock_idx < LOCK_NUM);
     mutex_lock_t *lock = &mlocks[mlock_idx];
 
-    spin_lock_acquire(&lock->guard); // 获取保护锁，防止锁状态被修改
-
-    spin_lock_release(&lock->lock); // 释放锁
-    lock->owner = -1;               // 重置拥有者 PID
-
-    list_node_t *node;
-    if (!list_empty(&lock->block_queue)) {
-        // 与 release 的唯一不同之处：释放所有等待者
-        while ((node = list_pop(&lock->block_queue))) {
-            do_unblock(node);
-        }
+    list_node_t *node = list_pop(&lock->block_queue);
+    if (node) {
+        lock->owner = list_entry(node, pcb_t, list)->pid; // 更新拥有者 PID
+        do_unblock(node);
     } else {
-        lock->key = -1; // 如果没有等待者，重置锁为未分配状态
+        lock->owner = -1;               // 如果没有等待者，重置锁为未分配状态
+        spin_lock_release(&lock->lock); // 释放锁
     }
-
-    spin_lock_release(&lock->guard);
 }

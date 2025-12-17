@@ -29,6 +29,7 @@
 #include <os/list.h>
 #include <os/sched.h>
 #include <pgtable.h>
+#include <printk.h>
 #include <type.h>
 
 #define MAP_KERNEL 1
@@ -37,7 +38,7 @@
 #define PAGE_SIZE 4096                       // 4K
 #define INIT_KERNEL_STACK 0xffffffc051000000 // initial kernel stack physical address
 #define FREEMEM_KERNEL 0xffffffc052000000    // kernel free memory start address
-#define MAX_FREE_PAGE 1024                   // max free page number
+#define MAX_FREE_PAGE 128                   // max free page number
 #define MAX_SWAP_PAGE 256                    // max swap page number
 
 /* Rounding; only works for n = power of two */
@@ -65,8 +66,14 @@ void freePage(ptr_t baseAddr);
 void init_pages_lists();
 ptr_t alloc2pcb(uintptr_t va, pcb_t *pcb); // 由根据申请的进程，及其申请的虚拟地址，分配物理页，返回内核虚拟地址
 void free_pcb_pgs(pcb_t *pcb);
+void swapout(int pgid);
+void swap_randomly();
+void swapin(spgctrl_t *swp, pcb_t *pcb);
+spgctrl_t *pop_swap(ptr_t va, pcb_t *pcb);
 extern list_head freepages_head;
 extern list_head swaparea_head;
+
+uintptr_t check_va2kva(uintptr_t va, pcb_t *owner_pcb);
 
 // #define S_CORE
 // NOTE: only need for S-core to alloc 2MB large page
@@ -87,5 +94,26 @@ extern uintptr_t alloc_page_helper(uintptr_t va, pcb_t *pcb);
 // TODO [P4-task4]: shm_page_get/dt */
 uintptr_t shm_page_get(int key);
 void shm_page_dt(uintptr_t addr);
+
+/* For debug use */
+static inline void pf_list_print(list_head *listptr) {
+    list_node_t *next = listptr;
+    while ((next = next->next) != listptr) {
+        printl("kva 0x%x ", list_entry(next, pgctrl_t, list)->kva); // kva约等于物理地址pa，使用%x打印低32位足矣
+        printl("owener %d ", list_entry(next, pgctrl_t, list)->owner);
+        printl("va 0x%lx ", list_entry(next, pgctrl_t, list)->va);
+        printl("\n");
+    }
+}
+
+static inline void swp_list_print(list_head *listptr) {
+    list_node_t *next = listptr;
+    while ((next = next->next) != listptr) {
+        printl("blkid %d ", list_entry(next, spgctrl_t, list)->blkid);
+        printl("owener %d ", list_entry(next, spgctrl_t, list)->owner);
+        printl("va 0x%lx ", list_entry(next, spgctrl_t, list)->va);
+        printl("\n");
+    }
+}
 
 #endif /* MM_H */

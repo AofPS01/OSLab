@@ -1,6 +1,7 @@
 #ifndef PGTABLE_H
 #define PGTABLE_H
 
+#include <assert.h>
 #include <type.h>
 
 #define SATP_MODE_SV39 8
@@ -111,8 +112,8 @@ static inline long get_attribute(PTE entry, uint64_t mask) {
 }
 static inline void set_attribute(PTE *entry, uint64_t bits) {
     /* TODO: [P4-task1] */
-    *entry &= ~(0xfflu);
-    *entry |= bits;
+    *entry &= ~(0xfflu); // 先清除原有的控制位部分
+    *entry |= bits;      // 设置新的控制位部分
 }
 
 static inline void clear_pgdir(uintptr_t pgdir_addr) {
@@ -121,6 +122,8 @@ static inline void clear_pgdir(uintptr_t pgdir_addr) {
         ((long *)pgdir_addr)[i] = 0;
     }
 }
+
+/* Self Functions */
 
 static inline uintptr_t va2kva(uintptr_t va, uintptr_t pgdir_va) {
     /* TODO: [P4-task1] */
@@ -133,7 +136,7 @@ static inline uintptr_t va2kva(uintptr_t va, uintptr_t pgdir_va) {
     if (!get_attribute(pagedir2[vpn2], _PAGE_PRESENT)) {
         // no such entry
         return 0;
-    } else if (get_attribute(pagedir2[vpn2], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+    } else if (get_attribute(pagedir2[vpn2], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) { // 是叶子页表项
         // pa found
         return pa2kva(get_pa(pagedir2[vpn2]) + (va & OFFSET_MASK));
     }
@@ -142,7 +145,7 @@ static inline uintptr_t va2kva(uintptr_t va, uintptr_t pgdir_va) {
     if (!get_attribute(pagedir1[vpn1], _PAGE_PRESENT)) {
         // no such entry
         return 0;
-    } else if (get_attribute(pagedir1[vpn1], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+    } else if (get_attribute(pagedir1[vpn1], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) { // 是叶子页表项
         // pa found
         return pa2kva(get_pa(pagedir1[vpn1]) + (va & OFFSET_MASK));
     }
@@ -151,12 +154,75 @@ static inline uintptr_t va2kva(uintptr_t va, uintptr_t pgdir_va) {
     if (!get_attribute(pagedir0[vpn0], _PAGE_PRESENT)) {
         // no such entry
         return 0;
-    } else if (get_attribute(pagedir0[vpn0], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+    } else if (get_attribute(pagedir0[vpn0], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) { // 是叶子页表项
         // pa found
         return pa2kva(get_pa(pagedir0[vpn0]) + (va & OFFSET_MASK));
     }
 
+    assert(0); // four level pages, not supported
     return 0;
+}
+
+// 根据虚拟地址和页表基址，获取对应的页表项指针
+static inline PTE *get_pte(uintptr_t va, uintptr_t pgdir_va) {
+    va &= VA_MASK;
+    uint64_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & VPN_MASK;
+
+    PTE *pgd = (PTE *)pgdir_va; // page global directory
+    if (!get_attribute(pgd[vpn2], _PAGE_PRESENT)) {
+        // no such entry
+        return 0;
+    } else if (get_attribute(pgd[vpn2], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+        // pa found
+        return &pgd[vpn2]; // 1GB large page
+    }
+
+    PTE *pmd = (PTE *)pa2kva(get_pa(pgd[vpn2])); // page middle directory
+    if (!get_attribute(pmd[vpn1], _PAGE_PRESENT)) {
+        // no such entry
+        return 0;
+    } else if (get_attribute(pmd[vpn1], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+        // pa found
+        return &pmd[vpn1]; // 2MB large page
+    }
+
+    PTE *pte = (PTE *)pa2kva(get_pa(pmd[vpn1])); // page table entry
+    if (!get_attribute(pte[vpn0], _PAGE_PRESENT)) {
+        // no such entry
+        return 0;
+    } else if (get_attribute(pte[vpn0], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)) {
+        // pa found
+        return &pte[vpn0]; // 4KB normal page
+    }
+
+    // four level pages
+    assert(0);
+    return 0;
+}
+
+static inline void clear_pte(uintptr_t va, uintptr_t pgdir_va) {
+    va &= VA_MASK;
+    uint64_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & VPN_MASK;
+
+    PTE *pgd = (PTE *)pgdir_va;
+    assert(get_attribute(pgd[vpn2], _PAGE_PRESENT));
+    assert(!get_attribute(pgd[vpn2], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC));
+
+    PTE *pmd = (PTE *)pa2kva(get_pa(pgd[vpn2]));
+    assert(get_attribute(pmd[vpn1], _PAGE_PRESENT));
+    assert(!get_attribute(pmd[vpn1], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC));
+
+    PTE *pte = (PTE *)pa2kva(get_pa(pmd[vpn1]));
+    assert(get_attribute(pte[vpn0], _PAGE_PRESENT));
+    assert(get_attribute(pte[vpn0], _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC));
+
+    set_attribute(&pte[vpn0], 0);
+    local_flush_tlb_all();
+    return;
 }
 
 #endif // PGTABLE_H

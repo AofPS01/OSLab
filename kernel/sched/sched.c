@@ -101,9 +101,9 @@ void init_pcb_stack(
     printl("argc = %d\n", argc);
     if (argc) // 有参数需要传递
     {
-        sp -= sizeof(ptr_t) * (argc + 1);         // argv数组空间
-        ptr_t argv_base_store = sp;               // argv_base_store存放argv数组的起始地址
-        ptr_t argv_base = va2kva(sp, pcb->pgdir); // argv_base存放argv数组的起始地址
+        sp -= sizeof(ptr_t) * (argc + 1);        // argv数组空间
+        ptr_t argv_base_store = sp;              // argv_base_store存放argv数组的起始地址
+        ptr_t argv_base = check_va2kva(sp, pcb); // argv_base存放argv数组的起始地址
         // TODO:[p4-task3] 后续需要增加对换页的支持
         for (int i = 0; i < argc; i++) {
             printl("argv[%d] = %s\n", i, argv[i]);
@@ -316,10 +316,12 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
 
                 // 回收互斥锁资源
                 for (int j = 0; j < LOCK_NUM; j++) {
+                    spin_lock_acquire(&mlocks[j].guard);
                     if (mlocks[j].owner == pid) {
-                        // 释放该锁（似乎使用release也可以？）
+                        // 释放该锁
                         do_mutex_lock_cleanup(j);
                     }
+                    spin_lock_release(&mlocks[j].guard);
                 }
 
                 // 唤醒等待该进程的任务

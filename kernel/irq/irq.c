@@ -56,6 +56,56 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     do_scheduler();
 }
 
+void handle_exc_pagefault(regs_context_t *regs, uint64_t stval, uint64_t scause) {
+    printl("[in handle_page_fault] [pid %d stval 0x%lx sepc 0x%lx %s]\n",
+           current_running->pid, stval, regs->sepc,
+           scause == EXCC_INST_PAGE_FAULT ? "inst" : "data");
+
+    // Validation Check
+    if ((stval < 0x10000ul) ||             // 低地址区域访问
+        ((stval >> 38) & 1) ||             // 于用户态访问内核空间
+        (scause == EXCC_INST_PAGE_FAULT && // 取指时访问到用户栈
+         stval >= USER_STACK_ADDR - PAGE_SIZE && stval < USER_STACK_ADDR)) {
+        printk("[pid %d stval 0x%lx sepc 0x%lx %s] ",
+               current_running->pid, stval, regs->sepc,
+               scause == EXCC_INST_PAGE_FAULT ? "inst" : "data");
+        assert(stval >= 0x10000ul);
+        assert(!((stval >> 38) & 1));
+        assert(0);
+    }
+
+    PTE *pte = get_pte(stval, current_running->pgdir);
+    // 有对应页表项，说明只是访问权限问题
+    if (pte) {
+        if (scause == EXCC_INST_PAGE_FAULT || scause == EXCC_LOAD_PAGE_FAULT) { // 读或执行异常，只需设置访问位(TODO: 考虑权限问题)
+            assert(!get_attribute(*pte, _PAGE_ACCESSED));
+            set_attribute(pte, _PAGE_ACCESSED | get_attribute(*pte, 0XFFlu));
+        } else if (scause == EXCC_STORE_PAGE_FAULT) {
+            if (!get_attribute(*pte, _PAGE_ACCESSED) || !get_attribute(*pte, _PAGE_DIRTY)) {
+                set_attribute(pte, _PAGE_ACCESSED | _PAGE_DIRTY | get_attribute(*pte, 0xfflu));
+            } else { // 不考虑写保护引起的异常
+                assert(0);
+            }
+        }
+    } else { // 无对应页表项，在交换区中查找该进程页或分配新页
+        spgctrl_t *swp = pop_swap(stval, current_running);
+
+        if (!swp) { // 不在交换区中，需要分配新页
+            alloc_page_helper(stval, current_running);
+        } else { // 在交换区中，进行换入操作
+            swapin(swp, current_running);
+        }
+    }
+
+    local_flush_tlb_all();
+    local_flush_icache_all();
+
+    pf_list_print(&current_running->used_pageframes);
+    printl("\n");
+    swp_list_print(&current_running->swapped_pageframes);
+    printl("[leave handle_page_fault]\n\n");
+}
+
 void init_exception() {
     /* TODO: [p2-task3] initialize exc_table */
     /* NOTE: handle_syscall, handle_other, etc.*/
@@ -63,6 +113,9 @@ void init_exception() {
         exc_table[i] = handle_other;
     }
     exc_table[EXCC_SYSCALL] = handle_syscall;
+    exc_table[EXCC_INST_PAGE_FAULT] = handle_exc_pagefault;
+    exc_table[EXCC_LOAD_PAGE_FAULT] = handle_exc_pagefault;
+    exc_table[EXCC_STORE_PAGE_FAULT] = handle_exc_pagefault;
 
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/
