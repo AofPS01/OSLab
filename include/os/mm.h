@@ -38,7 +38,7 @@
 #define PAGE_SIZE 4096                       // 4K
 #define INIT_KERNEL_STACK 0xffffffc051000000 // initial kernel stack physical address
 #define FREEMEM_KERNEL 0xffffffc052000000    // kernel free memory start address
-#define MAX_FREE_PAGE 128                   // max free page number
+#define MAX_FREE_PAGE 4096                   // max free page number
 #define MAX_SWAP_PAGE 256                    // max swap page number
 
 /* Rounding; only works for n = power of two */

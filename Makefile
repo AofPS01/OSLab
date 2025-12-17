@@ -91,7 +91,7 @@ ELF_BOOT    = $(DIR_BUILD)/bootblock
 ELF_MAIN    = $(DIR_BUILD)/main
 ELF_IMAGE   = $(DIR_BUILD)/image
 
-APPEND_SIZE = 64MB
+APPEND_SIZE = 2MB
 
 # -----------------------------------------------------------------------
 # UCAS-OS User Source Files

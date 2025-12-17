@@ -313,6 +313,14 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
                 pcb[i].status = TASK_ZOMBIE;
                 // pcb内存资源的回收在定时器中断时进行，以应对双核时一核kill另一核进程的问题
                 // 但是换页部分需要在这里进行回收（抛弃已存至交换区的页面）
+                list_node_t *node;
+                while ((node = list_pop(&pcb[i].swapped_pageframes))) {
+                    spgctrl_t *swp = list_entry(node, spgctrl_t, list);
+                    // 回收到交换区空闲链表中
+                    swp->va = 0;
+                    swp->owner = -1;
+                    list_add_tail(&swp->list, &swaparea_head);
+                }
 
                 // 回收互斥锁资源
                 for (int j = 0; j < LOCK_NUM; j++) {
@@ -325,7 +333,6 @@ int do_kill(pid_t pid) { // 杀死进程即为将其状态设为 ZOMBIE 并从�
                 }
 
                 // 唤醒等待该进程的任务
-                list_node_t *node;
                 while ((node = list_pop(&pcb[i].wait_list))) {
                     do_unblock(node);
                 }
