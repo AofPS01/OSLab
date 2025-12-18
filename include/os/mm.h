@@ -31,6 +31,7 @@
 #include <pgtable.h>
 #include <printk.h>
 #include <type.h>
+#include <pgtable.h>
 
 #define MAP_KERNEL 1
 #define MAP_USER 2

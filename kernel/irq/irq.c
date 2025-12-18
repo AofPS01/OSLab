@@ -106,6 +106,11 @@ void handle_exc_pagefault(regs_context_t *regs, uint64_t stval, uint64_t scause)
     printl("[leave handle_page_fault]\n\n");
 }
 
+void handle_irq_ext(regs_context_t *regs, uint64_t stval, uint64_t scause) {
+    // TODO: [p5-task4] external interrupt handler.
+    // Note: plic_claim and plic_complete will be helpful ...
+}
+
 void init_exception() {
     /* TODO: [p2-task3] initialize exc_table */
     /* NOTE: handle_syscall, handle_other, etc.*/
