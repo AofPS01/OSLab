@@ -9,10 +9,12 @@
 #include <os/loader.h>
 #include <os/lock.h>
 #include <os/mm.h>
+#include <os/net.h>
 #include <os/sched.h>
 #include <os/string.h>
 #include <os/task.h>
 #include <os/time.h>
+#include <plic.h>
 #include <printk.h>
 #include <screen.h>
 #include <sys/syscall.h>
@@ -76,6 +78,9 @@ static void init_pcb(void) {
     INIT_LIST_HEAD(&pcb[0].swapped_pageframes);
     /* TODO: [p2-task1] remember to initialize 'current_running' */
     asm volatile("mv tp, %0" : : "r"(&pcb[0])); // 设置主核当前运行的 PCB 为 pcb[0]
+}
+
+static void init_needed_task(void) {
     char needed_task_name[][32] = {"shell"};
     for (int i = 1; i <= sizeof(needed_task_name) / 32; i++) {
         initpcb(i, needed_task_name[i - 1], 0, NULL);
@@ -115,6 +120,8 @@ static void init_syscall(void) {
     syscall[SYSCALL_MBOX_CLOSE] = (long (*)())do_mbox_close;
     syscall[SYSCALL_MBOX_SEND] = (long (*)())do_mbox_send;
     syscall[SYSCALL_MBOX_RECV] = (long (*)())do_mbox_recv;
+    syscall[SYSCALL_NET_SEND] = (long (*)())do_net_send;
+    syscall[SYSCALL_NET_RECV] = (long (*)())do_net_recv;
     syscall[SYSCALL_TASKS] = (long (*)())print_task_info;
     syscall[SYSCALL_TASKSET] = (long (*)())do_taskset;
 }
@@ -172,6 +179,13 @@ int main() {
     e1000 = (uint8_t *)ioremap((uint64_t)e1000, 8 * NORMAL_PAGE_SIZE);
     printk("> [INIT] IOremap initialization succeeded.\n");
 
+    // For [p5-task1]
+    // note: init_needed_task MUST be put after IOremap,
+    //       since IOremap records IO page table in pgdir,
+    //       and the pgdir is shared with shell in init_needed_task
+    init_needed_task();
+    printk("> [INIT] Needed tasks initialization succeeded.\n");
+
     // Init lock mechanism o(´^｀)o
     init_locks();
     printk("> [INIT] Lock mechanism initialization succeeded.\n");
@@ -193,7 +207,7 @@ int main() {
     printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
     // TODO: [p5-task4] Init plic
-    // plic_init(plic_addr, nr_irqs);
+    plic_init(plic_addr, nr_irqs);
     // printk("> [INIT] PLIC initialized successfully. addr = 0x%lx, nr_irqs=0x%x\n", plic_addr, nr_irqs);
 
     // Init network device

@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <atomic.h>
 #include <os/irq.h>
 #include <os/kernel.h>
@@ -30,6 +31,7 @@ void wakeup_other_hart() { // 只可能是主核调用，且只调用一次
 
 void lock_kernel() {
     /* TODO: P3-TASK3 multicore*/
+    assert(kernel_lock_holder != get_current_cpu_id());
     spin_lock_acquire(&kernel_lock);
     kernel_lock_holder = get_current_cpu_id();
 }

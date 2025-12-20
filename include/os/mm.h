@@ -64,17 +64,22 @@ typedef struct swapedpages {
 extern ptr_t allocPage(int numPage);
 // TODO [P4-task1] */
 void freePage(ptr_t baseAddr);
+
 void init_pages_lists();
 ptr_t alloc2pcb(uintptr_t va, pcb_t *pcb); // 由根据申请的进程，及其申请的虚拟地址，分配物理页，返回内核虚拟地址
 void free_pcb_pgs(pcb_t *pcb);
+
 void swapout(int pgid);
 void swap_randomly();
 void swapin(spgctrl_t *swp, pcb_t *pcb);
 spgctrl_t *pop_swap(ptr_t va, pcb_t *pcb);
+
 extern list_head freepages_head;
 extern list_head swaparea_head;
 
 uintptr_t check_va2kva(uintptr_t va, pcb_t *owner_pcb);
+
+void map_device_page(uintptr_t va, uintptr_t pa, PTE *pgdir);
 
 // #define S_CORE
 // NOTE: only need for S-core to alloc 2MB large page
@@ -97,6 +102,8 @@ uintptr_t shm_page_get(int key);
 void shm_page_dt(uintptr_t addr);
 
 /* For debug use */
+void print_va_at_pgdir(uintptr_t va, uintptr_t pgdir_va);
+
 static inline void pf_list_print(list_head *listptr) {
     list_node_t *next = listptr;
     while ((next = next->next) != listptr) {

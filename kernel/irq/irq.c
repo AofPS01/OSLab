@@ -1,10 +1,13 @@
 #include <assert.h>
+#include <e1000.h>
 #include <os/irq.h>
 #include <os/kernel.h>
 #include <os/mm.h>
+#include <os/net.h>
 #include <os/sched.h>
 #include <os/string.h>
 #include <os/time.h>
+#include <plic.h>
 #include <printk.h>
 #include <screen.h>
 
@@ -61,7 +64,7 @@ void handle_exc_pagefault(regs_context_t *regs, uint64_t stval, uint64_t scause)
            current_running->pid, stval, regs->sepc,
            scause == EXCC_INST_PAGE_FAULT ? "inst" : "data");
 
-    // Validation Check
+    // Validation Check，认为缺页异常只在用户态发生
     if ((stval < 0x10000ul) ||             // 低地址区域访问
         ((stval >> 38) & 1) ||             // 于用户态访问内核空间
         (scause == EXCC_INST_PAGE_FAULT && // 取指时访问到用户栈
@@ -109,6 +112,15 @@ void handle_exc_pagefault(regs_context_t *regs, uint64_t stval, uint64_t scause)
 void handle_irq_ext(regs_context_t *regs, uint64_t stval, uint64_t scause) {
     // TODO: [p5-task4] external interrupt handler.
     // Note: plic_claim and plic_complete will be helpful ...
+    uint32_t claim_id = plic_claim();
+
+    if (claim_id == PLIC_E1000_PYNQ_IRQ) {
+        screen_move_cursor(0, 9);
+        printk("\nRDH %d RDT %d\n", e1000_read_reg(e1000, E1000_RDH), e1000_read_reg(e1000, E1000_RDT));
+        net_handle_irq();
+    }
+
+    plic_complete(claim_id);
 }
 
 void init_exception() {
@@ -129,6 +141,7 @@ void init_exception() {
     }
     irq_table[IRQC_S_SOFT] = handle_ipi;
     irq_table[IRQC_S_TIMER] = handle_irq_timer;
+    irq_table[IRQC_S_EXT] = handle_irq_ext;
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */
     setup_exception();

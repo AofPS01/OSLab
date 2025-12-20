@@ -1,3 +1,4 @@
+#include <os/ioremap.h>
 #include <os/kernel.h>
 #include <os/mm.h>
 #include <os/task.h>
@@ -57,6 +58,10 @@ ptr_t alloc2pcb(uintptr_t va, pcb_t *pcb) {
     va &= VA_MASK;
     va >>= NORMAL_PAGE_SHIFT;
     va <<= NORMAL_PAGE_SHIFT; // 对齐到页边界
+    if (!pcb) {
+        ptr_t ret = allocPage(1);
+        return ret;
+    }
     printl("[IN alloc]\n");
     if (list_empty(&freepages_head)) {
         swap_randomly();
@@ -201,13 +206,14 @@ void *kmalloc(size_t size) {
     return NULL;
 }
 
-static inline void print_va_at_pgdir(uintptr_t va, uintptr_t pgdir_va) {
+void print_va_at_pgdir(uintptr_t va, uintptr_t pgdir_va) {
     va &= VA_MASK;
     uint64_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS)) & VPN_MASK;
     uint64_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & VPN_MASK;
     uint64_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & VPN_MASK;
 
     printl("va    %lx\n", va);
+    printl("pgdir %lx\n", pgdir_va);
     printl("vpn2  %lx\n", vpn2);
     printl("vpn1  %lx\n", vpn1);
     printl("vpn0  %lx\n", vpn0);
@@ -257,7 +263,13 @@ void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir) {
     uintptr_t kva = pa2kva(PGDIR_PA); // kva = 0xffff_ffc0_5xxx_xxxx
     kva &= VA_MASK;
     uint64_t vpn2 = kva >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS) & VPN_MASK;
+    ((PTE *)dest_pgdir)[vpn2] = ((PTE *)src_pgdir)[vpn2];
 
+    // for [p5-task1]
+    // iova = 0xffff_ffe0_?xxx_xxxx // 1GB
+    uintptr_t iova = IO_ADDR_START;
+    iova &= VA_MASK;
+    vpn2 = iova >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS) & VPN_MASK;
     ((PTE *)dest_pgdir)[vpn2] = ((PTE *)src_pgdir)[vpn2];
 }
 
@@ -327,4 +339,33 @@ uintptr_t check_va2kva(uintptr_t va, pcb_t *owner_pcb) {
     }
     assert(kva);
     return kva;
+}
+
+void map_device_page(uintptr_t va, uintptr_t pa, PTE *pgdir) {
+    va &= VA_MASK;
+    uint64_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & VPN_MASK;
+    uint64_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & VPN_MASK;
+
+    PTE *pgd = (PTE *)pgdir;
+    if (!get_attribute(pgd[vpn2], _PAGE_PRESENT)) {
+        set_pfn(&pgd[vpn2], kva2pa(alloc2pcb(0, 0)) >> NORMAL_PAGE_SHIFT);
+        set_attribute(&pgd[vpn2], _PAGE_PRESENT);
+        clear_pgdir(pa2kva(get_pa(pgd[vpn2])));
+    }
+
+    PTE *pmd = (PTE *)pa2kva(get_pa(pgd[vpn2]));
+    if (!get_attribute(pmd[vpn1], _PAGE_PRESENT)) {
+        set_pfn(&pmd[vpn1], kva2pa(alloc2pcb(0, 0)) >> NORMAL_PAGE_SHIFT);
+        set_attribute(&pmd[vpn1], _PAGE_PRESENT);
+        clear_pgdir(pa2kva(get_pa(pmd[vpn1])));
+    }
+
+    PTE *pte = (PTE *)pa2kva(get_pa(pmd[vpn1]));
+    assert(!get_attribute(pte[vpn0], _PAGE_PRESENT));
+    set_pfn(&pte[vpn0], pa >> NORMAL_PAGE_SHIFT);
+    set_attribute(&pte[vpn0], _PAGE_PRESENT | _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC |
+                                  _PAGE_USER | _PAGE_ACCESSED | _PAGE_DIRTY);
+
+    local_flush_tlb_all();
 }
