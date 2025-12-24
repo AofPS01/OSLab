@@ -34,8 +34,9 @@ void net_handle_irq(void);
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
 int do_net_send(void *txpacket, int length);
 int do_net_recv_stream(void *buffer, int *nbytes);
-void init_free_pkt_list(void);
-
+void init_reorder_buffer(void);
+int buffer_insert_pkt(uint32_t seq, uint16_t len, uint8_t *src_data);
+void buffer_check_and_deliver(uint32_t *expect_seq, void *user_buffer, int *total_bytes, int max_len);
 void sendREPLY(uint8_t flag, uint32_t needseq);
 
 static inline uint16_t ntohs(uint16_t v) {

@@ -7,31 +7,31 @@
 #include <printk.h>
 #include <type.h>
 
-#define RSDMAX 5    // 最大重传等待次数
-#define ACKMAX 3    // 最大连续收到ACK等待次数
-#define ENDWAIT 100 // 数据传输结束后等待次数
+#define MAXWAIT 20
+#define UNORDERED_NUM 16
+#define BUFSIZE 2048
 
 #define IDLE 0
 #define RECVRAW 1
 #define PARSEHDR 2
 #define RSDREQ 3
 #define ACKNOWL 4
-#define COPYDATA 5
-#define FINISH 6
+#define CPDATA 5
+#define CPUDDAT 6 // copy unordered data
 
 static LIST_HEAD(send_block_queue);
 static LIST_HEAD(recv_block_queue);
-static LIST_HEAD(free_pkt_list);      // 可用数据包链表
-static LIST_HEAD(unordered_dat_list); // 已接收且按序排列的数据包链表（中间可能有空洞）
+static LIST_HEAD(free_pool); // 可用数据包链表
+static LIST_HEAD(reorder_list);
 
-struct dat_node {
+typedef struct datnode {
     list_node_t list;
-    uint8_t *data;
     uint16_t length;
     uint32_t seq;
-    int valid;
-} dats[128];
-uint8_t tmp_buf[2048]; // 临时缓冲区，用于接收网卡来的原始数据包
+    uint8_t data[BUFSIZE];
+} datnode_t;
+uint8_t tmp_buf[BUFSIZE]; // 临时缓冲区，用于接收网卡来的原始数据包
+datnode_t node_pool[UNORDERED_NUM];
 
 int do_net_send(void *txpacket, int length) {
     // TODO: [p5-task1] Transmit one network packet via e1000 device
@@ -104,131 +104,152 @@ void net_handle_irq(void) {
 // [P5-TASK4]
 // 本函数一次读取所有小程序发送的数据，直到环形缓冲区空或读取到足够数据为止
 int do_net_recv_stream(void *buffer, int *nbytes) {
-    // init_free_pkt_list();
-    int expected_seq = 0; // 期望收到的数据包序号
-    int max_len = *nbytes;
+    const int ackgap = 2; // 连续发出ACK的间隔，固定为2
+    int ack_cntnum = 0;   // 何时发ACK的统计数
+    int waitcnt = 0;
+    int state = IDLE;
+    int maxlen = *nbytes;
     *nbytes = 0;
-    int rsd_times = 0;
-    int ack_times = 0;
-    int wait_end_times = 0;
-    int statemachine = 0;
-    int len = 0;
-    int lastsendseq = 0;
-    int tail;
-    int wait;
-    PTL_HDR *hdr;
-    list_node_t *node;
-    struct dat_node *datnode;
+    uint8_t flag;
+    uint16_t length;
+    uint32_t seq;
+    uint32_t expectseq = 0;
     while (1) {
-        switch (statemachine) {
-        case IDLE:                      // 当前可以接收数据包
-            if (rd_recvable(&tail)) {   // 网卡有原始包数据
-                statemachine = RECVRAW; // 接收原始包
+        switch (state) {
+        case IDLE: {
+            state = RECVRAW;
+            break;
+        }
+        case RECVRAW: {
+            int tail;
+            if (waitcnt > MAXWAIT || (!rd_recvable(&tail))) {
+                // 发一次ACK，索要数据
+                sendREPLY(ACK_BIT, expectseq);
+                ack_cntnum = 0;
             } else {
-                if (rsd_times >= RSDMAX) {
-                    statemachine = RSDREQ;
-                }
-                if (ack_times >= ACKMAX && lastsendseq != expected_seq) {
-                    printl("I'll send ACK now, expected_seq=%d, lastsendseq=%d\n", expected_seq, lastsendseq);
-                    statemachine = ACKNOWL;
-                }
-                if (*nbytes >= max_len || wait_end_times >= ENDWAIT) {
-                    printl("I'll in finish state\n");
-                    statemachine = FINISH;
-                }
-                ack_times++;
-                wait_end_times++;
-                // 环形缓冲区无数据，阻塞等待
-                // do_block(&current_running->list, &recv_block_queue, NULL);
-                // 不需要阻塞了，因为最多只会重复指定次数
+                do_sleep(1); // 避免死循环占用CPU
+                int pkt_len = e1000_poll(tmp_buf);
+                if (pkt_len >= SKIPLEN + sizeof(PTL_HDR))
+                    state = PARSEHDR;
             }
             break;
-        case RECVRAW:
-            len = e1000_poll(tmp_buf);
-            if (len >= sizeof(PTL_HDR) + SKIPLEN) {
-                statemachine = PARSEHDR; // 解析协议头
-            } else {
-                // 接收到的包长度不够，继续等待
-                statemachine = IDLE;
-            }
-            break;
-        case PARSEHDR:
-            hdr = (PTL_HDR *)(tmp_buf + SKIPLEN);
-            if (hdr->protocol != PROTOCOL_MAGIC_NUM) {
-                printl("Invalid protocol number: 0x%x\n", hdr->protocol);
-                statemachine = IDLE;
+        }
+        case PARSEHDR: {
+            PTL_HDR *ptl = (PTL_HDR *)(tmp_buf + SKIPLEN);
+            if (ptl->protocol != PROTOCOL_MAGIC_NUM) {
+                printl("Invalid protocol number: 0x%x\n", ptl->protocol);
+                state = RECVRAW;
                 break;
             }
-            uint16_t data_len = ntohs(hdr->length);
-            uint32_t seq = ntohl(hdr->seq);
-            printl("Received packet: flag=0x%x, length=%d, seq=%d, expected_seq=%d\n",
-                   hdr->flag, data_len, seq, expected_seq);
-            if (hdr->flag & DAT_BIT) {
-                if (seq < expected_seq) {
-                    // 收到重复数据包，发送ACK
-                    if (lastsendseq != expected_seq) {
-                        printl("Received duplicate packet seq=%d, expected_seq=%d. Sending ACK.\n", seq, expected_seq);
-                        statemachine = ACKNOWL;
-                    } else {
-                        statemachine = IDLE;
-                    }
-                } else {
-                    // 按序收到数据包，拷贝数据到用户缓冲区
-                    int copy_len = (data_len < (max_len - seq)) ? data_len : (max_len - seq);
-                    memcpy(buffer + seq, tmp_buf + SKIPLEN + sizeof(PTL_HDR), copy_len);
-                    if (seq == expected_seq) {
-                        *nbytes += copy_len;
-                        expected_seq += data_len;
-                        ack_times = 0;
-                        rsd_times += (rsd_times) ? 1 : 0;
-                        wait_end_times = 0;
-                    } else {
-                        node = list_pop(&free_pkt_list);
-                        list_add_tail(node, &unordered_dat_list);
-                        datnode = list_entry(node, struct dat_node, list);
-                        datnode->data = buffer + seq;
-                        datnode->length = copy_len;
-                        datnode->seq = seq;
-                        datnode->valid = 1;
-                        rsd_times++;
-                    }
-                    if (*nbytes >= max_len) {
-                        statemachine = ACKNOWL; // 结束前先发ACK
-                    } else {
-                        statemachine = IDLE;
-                    }
+            flag = ptl->flag;
+            length = ntohs(ptl->length);
+            seq = ntohl(ptl->seq);
+            printl("Parsed header: flag=0x%x, length=%d(%d), seq=%d(%d)\n", flag, length, ptl->length, seq, ptl->seq);
+            if (flag & DAT_BIT) {      // Data packet
+                if (seq < expectseq) { // 无论什么情况，只要小于expectseq，就说明是重复包，直接发ACK
+                    state = ACKNOWL;
+                } else if (seq > expectseq) { // 乱序包/丢包
+                    buffer_insert_pkt(seq, length, tmp_buf + SKIPLEN + sizeof(PTL_HDR));
+                    state = RSDREQ;
+                } else { // seq == expectseq，正常包
+                    state = CPDATA;
                 }
             } else {
-                // 非数据包，忽略
-                statemachine = IDLE;
+                // Unknown packet type
+                state = RECVRAW;
             }
             break;
-        case RSDREQ:
-            sendREPLY(RSD_BIT, expected_seq);
-            statemachine = IDLE;
+        }
+        case RSDREQ: {
+            sendREPLY(RSD_BIT, expectseq);
+            waitcnt++;
+            ack_cntnum = 0;
+            state = RECVRAW;
             break;
-        case ACKNOWL:
-            sendREPLY(ACK_BIT, expected_seq);
-            lastsendseq = expected_seq;
-            wait_end_times = 0;
-            statemachine = IDLE;
+        }
+        case ACKNOWL: {
+            sendREPLY(ACK_BIT, expectseq);
+            ack_cntnum = 0;
+            state = RECVRAW;
             break;
-        case FINISH:
-            return *nbytes;
+        }
+        case CPDATA: {
+            int copylen = (length + *nbytes > maxlen) ? (maxlen - *nbytes) : length;
+            memcpy(buffer + (*nbytes), tmp_buf + SKIPLEN + sizeof(PTL_HDR), copylen);
+            *nbytes += copylen;
+            expectseq += length;
+            ack_cntnum++;
+            buffer_check_and_deliver(&expectseq, buffer, nbytes, maxlen);
+            if (ack_cntnum >= ackgap) {
+                state = ACKNOWL;
+            } else {
+                state = RECVRAW;
+            }
             break;
-        default:
-            statemachine = IDLE;
+        }
+        default: {
+            state = IDLE;
+        }
         }
     }
 }
 
-void init_free_pkt_list(void) {
-    for (int i = 0; i < PKT_NUM; i++) {
-        list_add_tail(&dats[i].list, &free_pkt_list);
-        dats[i].data = NULL;
-        dats[i].length = 0;
-        dats[i].seq = 0;
-        dats[i].valid = 0;
+void init_reorder_buffer() {
+    for (int i = 0; i < UNORDERED_NUM; i++) {
+        list_add_tail(&node_pool[i].list, &free_pool);
+    }
+}
+
+int buffer_insert_pkt(uint32_t seq, uint16_t len, uint8_t *src_data) {
+    if (list_empty(&free_pool))
+        return -1; // 缓冲区满了，丢弃该包
+
+    // 1. 检查是否已经是重复的乱序包
+    datnode_t *curr;
+    list_for_each_entry(curr, &reorder_list, list) {
+        if (curr->seq == seq)
+            return 0; // 已存在，不处理
+    }
+
+    // 2. 取出一个空闲节点
+    datnode_t *new_node = list_entry(free_pool.next, datnode_t, list);
+    list_delete(free_pool.next);
+
+    new_node->seq = seq;
+    new_node->length = len;
+    memcpy(new_node->data, src_data, len);
+
+    // 3. 按 seq 从小到大找到插入位置
+    list_node_t *prev = &reorder_list;
+    list_for_each_entry(curr, &reorder_list, list) {
+        if (seq < curr->seq)
+            break;
+        prev = &curr->list;
+    }
+    list_insert(&new_node->list, prev->prev, prev); // 插入到合适的位置
+    return 1;
+}
+
+// 尝试从链表中取出能接上 expect_seq 的数据
+void buffer_check_and_deliver(uint32_t *expect_seq, void *user_buffer, int *total_bytes, int max_len) {
+    while (!list_empty(&reorder_list)) {
+        datnode_t *first = list_entry(reorder_list.next, datnode_t, list);
+
+        if (first->seq == *expect_seq) {
+            // 找到了能接上的包！
+            int copylen = (first->length + *total_bytes > max_len) ? (max_len - *total_bytes) : first->length;
+
+            memcpy((uint8_t *)user_buffer + *total_bytes, first->data, copylen);
+
+            *total_bytes += copylen;
+            *expect_seq += first->length;
+
+            // 释放节点回到空闲池
+            list_delete(&first->list);
+            list_add_tail(&first->list, &free_pool);
+        } else {
+            break; // 链表第一个包都接不上，说明中间还有“洞”
+        }
     }
 }
 

@@ -3,10 +3,10 @@
 #include <string.h>
 #include <unistd.h>
 
-#define FILE_SIZE (1 << 17) // 131072 bytes
-// #define EACH_RECV_SIZE (1 << 11) // 2048 > 1500 (MTU)
+#define MAX_FILE_SIZE (1 << 17) // 131072 bytes
+#define CHECKFILESIZE 80000
 
-char file[FILE_SIZE];
+char file[MAX_FILE_SIZE];
 
 uint16_t fletcher16(uint8_t *data, int n) {
     uint16_t sum1 = 0;
@@ -21,8 +21,9 @@ uint16_t fletcher16(uint8_t *data, int n) {
 }
 
 int main(int argc, char *argv[]) {
-    int linepos = 0;
+    int linepos = 1;
     int localfile = 0;
+    int size = CHECKFILESIZE;
     while (--argc) {
         ++argv;
         if (strncmp("-l", *argv, 2) == 0)
@@ -30,8 +31,8 @@ int main(int argc, char *argv[]) {
         else if (strncmp("-f", *argv, 2) == 0)
             localfile = sizeof(int);
     }
+    size += localfile;
     sys_move_cursor(0, linepos);
-    int size = FILE_SIZE;
     sys_net_recv_stream(file, &size);
     printf("Fletcher16 checksum: 0x%x\n", fletcher16((uint8_t *)(file + localfile), size - localfile));
     return 0;
