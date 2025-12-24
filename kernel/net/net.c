@@ -7,7 +7,7 @@
 #include <printk.h>
 #include <type.h>
 
-#define MAXWAIT 20
+#define MAXWAIT 1000
 #define UNORDERED_NUM 16
 #define BUFSIZE 2048
 
@@ -121,6 +121,10 @@ int do_net_recv_stream(void *buffer, int *nbytes) {
             break;
         }
         case RECVRAW: {
+            if (*nbytes >= maxlen) {
+                printl("nbytes is %d", *nbytes);
+                return 0; // 读取到足够数据，返回
+            }
             int tail;
             if (waitcnt > MAXWAIT || (!rd_recvable(&tail))) {
                 // 发一次ACK，索要数据
@@ -177,6 +181,10 @@ int do_net_recv_stream(void *buffer, int *nbytes) {
             int copylen = (length + *nbytes > maxlen) ? (maxlen - *nbytes) : length;
             memcpy(buffer + (*nbytes), tmp_buf + SKIPLEN + sizeof(PTL_HDR), copylen);
             *nbytes += copylen;
+            if (*nbytes >= maxlen) {
+                printl("nbytes is %d", *nbytes);
+                return 0; // 读取到足够数据，返回
+            }
             expectseq += length;
             ack_cntnum++;
             buffer_check_and_deliver(&expectseq, buffer, nbytes, maxlen);
