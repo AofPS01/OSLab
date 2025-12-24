@@ -124,6 +124,7 @@ static void init_syscall(void) {
     syscall[SYSCALL_NET_RECV] = (long (*)())do_net_recv;
     syscall[SYSCALL_TASKS] = (long (*)())print_task_info;
     syscall[SYSCALL_TASKSET] = (long (*)())do_taskset;
+    syscall[SYSCALL_NET_RECV_STREAM] = (long (*)())do_net_recv_stream;
 }
 
 int main() {

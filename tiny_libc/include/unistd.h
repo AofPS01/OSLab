@@ -22,59 +22,54 @@ void sys_set_sche_workload(int remain_length, int check2end);
 /************************************************************/
 /* TODO: [P3 task1] ps, getchar */
 void sys_ps(void);
-int  sys_getchar(void);
+int sys_getchar(void);
 
 /* TODO: [P3 task1] exec, exit, kill waitpid */
-#ifdef S_CORE   // S-core
-pid_t  sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2);
-#else           // A/C-core
-pid_t  sys_exec(char *name, int argc, char **argv);
+#ifdef S_CORE // S-core
+pid_t sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2);
+#else // A/C-core
+pid_t sys_exec(char *name, int argc, char **argv);
 #endif
 
 void sys_exit(int status);
-int  sys_kill(pid_t pid);
-int  sys_waitpid(pid_t pid);
+int sys_kill(pid_t pid);
+int sys_waitpid(pid_t pid);
 pid_t sys_getpid(void);
 void sys_clear(void);
 void sys_tasks(void);
 
-/* TODO: [P3 task2] barrier */ 
-int  sys_barrier_init(int key, int goal);
+/* TODO: [P3 task2] barrier */
+int sys_barrier_init(int key, int goal);
 void sys_barrier_wait(int bar_idx);
 void sys_barrier_destroy(int bar_idx);
 
-/* TODO: [P3 task2] condition */ 
+/* TODO: [P3 task2] condition */
 int sys_condition_init(int key);
 void sys_condition_wait(int cond_idx, int mutex_idx);
 void sys_condition_signal(int cond_idx);
 void sys_condition_broadcast(int cond_idx);
 void sys_condition_destroy(int cond_idx);
 
-/* TODO: [P3 task2] mailbox */ 
-int sys_mbox_open(char * name);
+/* TODO: [P3 task2] mailbox */
+int sys_mbox_open(char *name);
 void sys_mbox_close(int mbox_id);
 int sys_mbox_send(int mbox_idx, void *msg, int msg_length);
 int sys_mbox_recv(int mbox_idx, void *msg, int msg_length);
 
-/* TODO: [P4 task4] free memory*/
+/* [p3-task4] self-defined syscall for taskset command(NOT Release!) */
+int sys_taskset(int pid, int mask);
+
+/* TODO: [P4 task4] free memory */
 size_t sys_free_mem(void);
 /* TODO: [P4 task5] pipe*/
 int sys_pipe_open(const char *name);
 long sys_pipe_give_pages(int pipe_idx, void *src, size_t length);
 long sys_pipe_take_pages(int pipe_idx, void *dst, size_t length);
 
-/* TODO: [P5-task5] net send and recv */
+/* TODO: [P5-task1,2] net send and recv */
 int sys_net_send(void *txpacket, int length);
 int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
-/************************************************************/
-int sys_taskset(int pid, int mask); // [p3-task4] self-defined syscall for taskset command
-/************************************************************/
-/* TODO: [P4 task4] free memory*/
-size_t sys_free_mem(void);
-/* TODO: [P4 task5] pipe*/
-int sys_pipe_open(const char *name);
-long sys_pipe_give_pages(int pipe_idx, void *src, size_t length);
-long sys_pipe_take_pages(int pipe_idx, void *dst, size_t length);
-/************************************************************/
+/* [P5-task4] self, for stream receive */
+int sys_net_recv_stream(void *buffer, int *nbytes);
 
 #endif

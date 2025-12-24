@@ -237,3 +237,8 @@ int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens) {
     return invoke_syscall(SYSCALL_NET_RECV, (long)rxbuffer, pkt_num, (long)pkt_lens, IGNORE, IGNORE);
 }
 /************************************************************/
+
+int sys_net_recv_stream(void *buffer, int *nbytes) {
+    /* [p5-task4] 实现流式接收网络数据 */
+    return invoke_syscall(SYSCALL_NET_RECV_STREAM, (long)buffer, (long)nbytes, IGNORE, IGNORE, IGNORE);
+}

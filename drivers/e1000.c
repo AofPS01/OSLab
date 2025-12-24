@@ -137,6 +137,7 @@ void e1000_init(void) {
     e1000_configure_rx();
 }
 
+// 检查描述符环中是否有可用的发送描述符，并返回尾指针索引
 int td_sendable(int *tailptr) {
     int tail;
     local_flush_dcache();
@@ -145,7 +146,7 @@ int td_sendable(int *tailptr) {
     printl("td_sendable: tail=%d\n", tail);
     return tx_desc_array[tail].status & E1000_TXD_STAT_DD;
 }
-
+// 检查描述符环中是否有可用的接收描述符，并返回尾指针索引
 int rd_recvable(int *tailptr) {
     int tail;
     local_flush_dcache();
@@ -188,7 +189,11 @@ int e1000_poll(void *rxbuffer) {
     int tail, length;
     assert(rd_recvable(&tail));
 
-    rx_desc_array[tail].status &= ~E1000_RXD_STAT_DD;
+    rx_desc_array[tail].special = 0;
+    rx_desc_array[tail].errors = 0;
+    rx_desc_array[tail].status = 0;
+    rx_desc_array[tail].csum = 0;
+    rx_desc_array[tail].length = 0;
 
     tail = (tail + 1) % RXDESCS;
     length = rx_desc_array[tail].length;
