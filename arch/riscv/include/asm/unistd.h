@@ -40,6 +40,21 @@
 #define SYSCALL_SHM_DT 57
 #define SYSCALL_NET_SEND 63
 #define SYSCALL_NET_RECV 64
+#define SYSCALL_FS_MKFS 65
+#define SYSCALL_FS_STATFS 66
+#define SYSCALL_FS_CD 67
+#define SYSCALL_FS_MKDIR 68
+#define SYSCALL_FS_RMDIR 69
+#define SYSCALL_FS_LS 70
+#define SYSCALL_FS_TOUCH 71
+#define SYSCALL_FS_CAT 72
+#define SYSCALL_FS_OPEN 73
+#define SYSCALL_FS_READ 74 
+#define SYSCALL_FS_WRITE 75 
+#define SYSCALL_FS_CLOSE 76
+#define SYSCALL_FS_LN 77
+#define SYSCALL_FS_RM 78
+#define SYSCALL_FS_LSEEK 79
 #define SYSCALL_TASKSET 93         // [p3-task4] self-defined syscall number for taskset command
 #define SYSCALL_TASKS 94           // [p3-task1] self-defined syscall number for show tasks (like to ls command in linux)
 #define SYSCALL_NET_RECV_STREAM 95 // [p5-task4] self-defined syscall number for stream receive in networking
