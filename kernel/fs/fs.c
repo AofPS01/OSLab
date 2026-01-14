@@ -955,9 +955,7 @@ static void ls_print_sector(uint32_t sector, int option) {
         if (option == 1) {
             inode_t val;
             ino2inode(dentry[j].ino, &val);
-            printk("%d %d %d %s\n", val.ino, val.ilink,
-                   val.itype == FD_FILE ? val.isize : val.isize - val.ilink * sizeof(dentry_t),
-                   dentry[j].filename);
+            printk("%d %d %d %s\n", val.ino, val.ilink, val.isize, dentry[j].filename);
         } else {
             printk("%s ", dentry[j].filename);
         }
@@ -1276,10 +1274,18 @@ static uint32_t get_block_lba(inode_t *inode, uint32_t logic_blk_idx, int create
             table[entry_offset] = lba;
             bios_sd_write(kva2pa((uintptr_t)buf), 1, l1_sec_lba);
 
-            uint8_t zero[SECTOR_SIZE];
-            bzero(zero, SECTOR_SIZE);
+            bzero(buf, SECTOR_SIZE);
             for (int k = 0; k < SEC_PER_BLK; k++)
-                bios_sd_write(kva2pa((uintptr_t)zero), 1, lba + k);
+                bios_sd_write(kva2pa((uintptr_t)buf), 1, lba + k);
+
+            // Reload L1 sector not needed because we return what acts as data block pointer?
+            // Wait, we return table[entry_offset].
+            // But table points to buf.
+            // And we checked table[entry_offset] (was 0).
+            // We set table[entry_offset] = lba.
+            // But then we bzero(buf). So table[entry_offset] is now 0 in memory!
+            // CRITICAL BUG IN OPTIMIZATION ATTEMPT IF WE RETURN table[entry_offset]
+            return lba;
         }
         return table[entry_offset];
     }
@@ -1320,10 +1326,9 @@ static uint32_t get_block_lba(inode_t *inode, uint32_t logic_blk_idx, int create
             table[l2_entry_offset] = l1_lba;
             bios_sd_write(kva2pa((uintptr_t)buf), 1, l2_sec_lba);
 
-            uint8_t zero[SECTOR_SIZE];
-            bzero(zero, SECTOR_SIZE);
+            bzero(buf, SECTOR_SIZE);
             for (int k = 0; k < SEC_PER_BLK; k++)
-                bios_sd_write(kva2pa((uintptr_t)zero), 1, l1_lba + k);
+                bios_sd_write(kva2pa((uintptr_t)buf), 1, l1_lba + k);
         }
 
         // Now we have L1 table LBA
@@ -1343,10 +1348,10 @@ static uint32_t get_block_lba(inode_t *inode, uint32_t logic_blk_idx, int create
             table[l1_entry_offset] = lba;
             bios_sd_write(kva2pa((uintptr_t)buf), 1, target_sec_addr);
 
-            uint8_t zero[SECTOR_SIZE];
-            bzero(zero, SECTOR_SIZE);
+            bzero(buf, SECTOR_SIZE);
             for (int k = 0; k < SEC_PER_BLK; k++)
-                bios_sd_write(kva2pa((uintptr_t)zero), 1, lba + k);
+                bios_sd_write(kva2pa((uintptr_t)buf), 1, lba + k);
+            return lba;
         }
         return table[l1_entry_offset];
     }
@@ -1552,6 +1557,29 @@ int do_rm(char *path) {
 
 int do_lseek(int fd, int offset, int whence) {
     // TODO [P6-task2]: Implement do_lseek
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used)
+        return -1;
 
-    return 0; // the resulting offset location from the beginning of the file
+    int pos        = fdesc_array[fd].pos;
+    inode_t *inode = &fdesc_array[fd].inode;
+
+    switch (whence) {
+    case SEEK_SET:
+        pos = offset;
+        break;
+    case SEEK_CUR:
+        pos += offset;
+        break;
+    case SEEK_END:
+        pos = inode->isize + offset;
+        break;
+    default:
+        return -1;
+    }
+
+    if (pos < 0)
+        return -1;
+
+    fdesc_array[fd].pos = pos;
+    return pos;
 }

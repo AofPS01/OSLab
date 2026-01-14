@@ -139,6 +139,7 @@ static void init_syscall(void) {
     syscall[SYSCALL_FS_CLOSE]  = (long (*)())do_close;
     syscall[SYSCALL_FS_LN]     = (long (*)())do_ln;
     syscall[SYSCALL_FS_RM]     = (long (*)())do_rm;
+    syscall[SYSCALL_FS_LSEEK]  = (long (*)())do_lseek;
     // self-defined syscalls
     syscall[SYSCALL_TASKS]           = (long (*)())print_task_info;
     syscall[SYSCALL_TASKSET]         = (long (*)())do_taskset;
