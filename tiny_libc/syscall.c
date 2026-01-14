@@ -37,10 +37,10 @@ void sys_move_cursor(int x, int y) {
     invoke_syscall(SYSCALL_CURSOR, (long)x, (long)y, IGNORE, IGNORE, IGNORE);
 }
 
-void sys_write(char *buff) {
-    // /* TODO: [p2-task1] call call_jmptab to implement sys_write */
+void sys_screen_write(char *buff) {
+    // /* TODO: [p2-task1] call call_jmptab to implement sys_screen_write */
     // call_jmptab(WRITE, (long)buff, 0, 0, 0, 0);
-    /* TODO: [p2-task3] call invoke_syscall to implement sys_write */
+    /* TODO: [p2-task3] call invoke_syscall to implement sys_screen_write */
     invoke_syscall(SYSCALL_WRITE, (long)buff, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
@@ -142,6 +142,8 @@ int sys_getchar(void) {
     return invoke_syscall(SYSCALL_READCH, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
+/************************************************************/
+
 int sys_barrier_init(int key, int goal) {
     /* TODO: [p3-task2] call invoke_syscall to implement sys_barrier_init */
     return invoke_syscall(SYSCALL_BARR_INIT, key, goal, IGNORE, IGNORE, IGNORE);
@@ -227,6 +229,8 @@ int sys_taskset(int pid, int mask) {
     return invoke_syscall(SYSCALL_TASKSET, pid, mask, IGNORE, IGNORE, IGNORE);
 }
 
+/************************************************************/
+
 int sys_net_send(void *txpacket, int length) {
     /* TODO: [p5-task1] call invoke_syscall to implement sys_net_send */
     return invoke_syscall(SYSCALL_NET_SEND, (long)txpacket, length, IGNORE, IGNORE, IGNORE);
@@ -237,87 +241,75 @@ int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens) {
     return invoke_syscall(SYSCALL_NET_RECV, (long)rxbuffer, pkt_num, (long)pkt_lens, IGNORE, IGNORE);
 }
 
-int sys_mkfs(void)
-{
-    // TODO [P6-task1]: Implement sys_mkfs
-    return 0;  // sys_mkfs succeeds
-}
-
-int sys_statfs(void)
-{
-    // TODO [P6-task1]: Implement sys_statfs
-    return 0;  // sys_statfs succeeds
-}
-
-int sys_cd(char *path)
-{
-    // TODO [P6-task1]: Implement sys_cd
-    return 0;  // sys_cd succeeds
-}
-
-int sys_mkdir(char *path)
-{
-    // TODO [P6-task1]: Implement sys_mkdir
-    return 0;  // sys_mkdir succeeds
-}
-
-int sys_rmdir(char *path)
-{
-    // TODO [P6-task1]: Implement sys_rmdir
-    return 0;  // sys_rmdir succeeds
-}
-
-int sys_ls(char *path, int option)
-{
-    // TODO [P6-task1]: Implement sys_ls
-    // Note: argument 'option' serves for 'ls -l' in A-core
-    return 0;  // sys_ls succeeds
-}
-
-int sys_open(char *path, int mode)
-{
-    // TODO [P6-task2]: Implement sys_open
-    return 0;  // return the id of file descriptor
-}
-
-int sys_read(int fd, char *buff, int length)
-{
-    // TODO [P6-task2]: Implement sys_read
-    return 0;  // return the length of trully read data
-}
-
-int sys_write(int fd, char *buff, int length)
-{
-    // TODO [P6-task2]: Implement sys_write
-    return 0;  // return the length of trully written data
-}
-
-int sys_close(int fd)
-{
-    // TODO [P6-task2]: Implement sys_close
-    return 0;  // sys_close succeeds
-}
-
-int sys_ln(char *src_path, char *dst_path)
-{
-    // TODO [P6-task2]: Implement sys_ln
-    return 0;  // sys_ln succeeds 
-}
-
-int sys_rm(char *path)
-{
-    // TODO [P6-task2]: Implement sys_rm
-    return 0;  // sys_rm succeeds 
-}
-
-int sys_lseek(int fd, int offset, int whence)
-{
-    // TODO [P6-task2]: Implement sys_lseek
-    return 0;  // the resulting offset location from the beginning of the file
-}
-/************************************************************/
-
 int sys_net_recv_stream(void *buffer, int *nbytes) {
     /* [p5-task4] 实现流式接收网络数据 */
     return invoke_syscall(SYSCALL_NET_RECV_STREAM, (long)buffer, (long)nbytes, IGNORE, IGNORE, IGNORE);
+}
+
+/************************************************************/
+
+int sys_mkfs(void) {
+    // TODO [P6-task1]: Implement sys_mkfs
+    return invoke_syscall(SYSCALL_FS_MKFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); // sys_mkfs succeeds
+}
+
+int sys_statfs(void) {
+    // TODO [P6-task1]: Implement sys_statfs
+    return invoke_syscall(SYSCALL_FS_STATFS, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE); // sys_statfs succeeds
+}
+
+int sys_cd(char *path) {
+    // TODO [P6-task1]: Implement sys_cd
+    return invoke_syscall(SYSCALL_FS_CD, (long)path, IGNORE, IGNORE, IGNORE, IGNORE); // sys_cd succeeds
+}
+
+int sys_mkdir(char *path) {
+    // TODO [P6-task1]: Implement sys_mkdir
+    return invoke_syscall(SYSCALL_FS_MKDIR, (long)path, IGNORE, IGNORE, IGNORE, IGNORE); // sys_mkdir succeeds
+}
+
+int sys_rmdir(char *path) {
+    // TODO [P6-task1]: Implement sys_rmdir
+    return invoke_syscall(SYSCALL_FS_RMDIR, (long)path, IGNORE, IGNORE, IGNORE, IGNORE); // sys_rmdir succeeds
+}
+
+int sys_ls(char *path, int option) {
+    // TODO [P6-task1]: Implement sys_ls
+    // Note: argument 'option' serves for 'ls -l' in A-core
+    return invoke_syscall(SYSCALL_FS_LS, (long)path, option, IGNORE, IGNORE, IGNORE); // sys_ls succeeds
+}
+
+int sys_open(char *path, int mode) {
+    // TODO [P6-task2]: Implement sys_open
+    return invoke_syscall(SYSCALL_FS_OPEN, (long)path, mode, IGNORE, IGNORE, IGNORE); // return the id of file descriptor
+}
+
+int sys_read(int fd, char *buff, int length) {
+    // TODO [P6-task2]: Implement sys_read
+    return invoke_syscall(SYSCALL_FS_READ, fd, (long)buff, length, IGNORE, IGNORE); // return the length of trully read data
+}
+
+int sys_write(int fd, char *buff, int length) {
+    // TODO [P6-task2]: Implement sys_write
+    return invoke_syscall(SYSCALL_FS_WRITE, fd, (long)buff, length, IGNORE, IGNORE); // return the length of trully written data
+}
+
+int sys_close(int fd) {
+    // TODO [P6-task2]: Implement sys_close
+    return invoke_syscall(SYSCALL_FS_CLOSE, fd, IGNORE, IGNORE, IGNORE, IGNORE); // sys_close succeeds
+}
+
+int sys_ln(char *src_path, char *dst_path) {
+    // TODO [P6-task2]: Implement sys_ln
+    return invoke_syscall(SYSCALL_FS_LN, (long)src_path, (long)dst_path, IGNORE, IGNORE, IGNORE); // sys_ln succeeds
+}
+
+int sys_rm(char *path) {
+    // TODO [P6-task2]: Implement sys_rm
+    return invoke_syscall(SYSCALL_FS_RM, (long)path, IGNORE, IGNORE, IGNORE, IGNORE); // sys_rm succeeds
+}
+
+int sys_lseek(int fd, int offset, int whence) {
+    // TODO [P6-task2]: Implement sys_lseek
+    return invoke_syscall(SYSCALL_FS_LSEEK, fd, offset, whence, IGNORE, IGNORE); // the resulting offset location from the beginning of the file
 }

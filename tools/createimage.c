@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
     char *progname = argv[0];
 
     /* process command line options */
-    options.vm = 0;
+    options.vm       = 0;
     options.extended = 0;
     while ((argc > 1) && (argv[1][0] == '-') && (argv[1][1] == '-')) {
         char *option = &argv[1][2];
@@ -89,9 +89,9 @@ int main(int argc, char **argv) {
 
 /* TODO: [p1-task4] assign your task_info_t somewhere in 'create_image' */
 static void create_image(int nfiles, char *files[]) {
-    int tasknum = nfiles - 2; // number of tasks, except bootblock, kernel
+    int tasknum       = nfiles - 2; // number of tasks, except bootblock, kernel
     int nbytes_kernel = 0;
-    int phyaddr = 0;
+    int phyaddr       = 0;
     FILE *fp = NULL, *img = NULL;
     Elf64_Ehdr ehdr;
     Elf64_Phdr phdr;
@@ -116,10 +116,10 @@ static void create_image(int nfiles, char *files[]) {
         /* prepare task info to write */
         if (taskidx >= 0 && taskidx < TASK_MAXNUM) {
             taskinfo[taskidx].store_addr = phyaddr;
-            taskinfo[taskidx].pfilesz = 0; // to be updated when writing segments
-            taskinfo[taskidx].pmemsz = 0;  // to be updated when writing segments
-            taskinfo[taskidx].reserved = 0;
-            taskinfo[taskidx].entry = get_entrypoint(ehdr);
+            taskinfo[taskidx].pfilesz    = 0; // to be updated when writing segments
+            taskinfo[taskidx].pmemsz     = 0; // to be updated when writing segments
+            taskinfo[taskidx].reserved   = 0;
+            taskinfo[taskidx].entry      = get_entrypoint(ehdr);
             strncpy(taskinfo[taskidx].task_name, *files, TASK_NAME_MAXLEN - 1);
             taskinfo[taskidx].task_name[TASK_NAME_MAXLEN - 1] = '\0';
         }
@@ -240,7 +240,7 @@ static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinf
     // nbytes_kernel is the byte count of the kernel.
     // The bootloader needs to know how many sectors to load for the kernel.
     int nsectors_kernel = NBYTES2SEC(nbytes_kernel);
-    short os_size = (short)nsectors_kernel; // short is 16-bit
+    short os_size       = (short)nsectors_kernel; // short is 16-bit
 
     // 2. Write OS Size (kernel sectors) to OS_SIZE_LOC (0x1fc)
     fseek(img, OS_SIZE_LOC, SEEK_SET);
@@ -261,11 +261,11 @@ static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinf
 
     // 6. Final Padding to make the image size a multiple of sector size
     fseek(img, 0, SEEK_END);
-    int imgsize = ftell(img);
-    int aligned_imgsize = NBYTES2SEC(imgsize) * SECTOR_SIZE;
+    int original_imgsize = ftell(img);
+    int aligned_imgsize  = NBYTES2SEC(original_imgsize) * SECTOR_SIZE;
     write_padding(img, phyaddr, aligned_imgsize);
 
-    // 7. Write File Store Flag to IMAGE_SIZE_LOC (0x1f0)
+    // 7. Write Image Size to IMAGE_SIZE_LOC (0x1f0)
     fseek(img, IMAGE_SIZE_LOC, SEEK_SET);
     fwrite(&aligned_imgsize, sizeof(int), 1, img); // Write 4 bytes
 
@@ -274,9 +274,10 @@ static void write_img_info(int *phyaddr, int nbytes_kernel, task_info_t *taskinf
     fputc(BOOT_LOADER_SIG_1, img); // Write 0x55
     fputc(BOOT_LOADER_SIG_2, img); // Write 0xaa
 
-    printf("os_size: %u bytes, %hu sectors\n", (int)nbytes_kernel, os_size);
+    printf("Bare OS size: %u bytes, %hu sectors\n", (int)nbytes_kernel, os_size);
     printf("tasknum: %hu\n", tasknum);
-    printf("Image creation completed, total size: %d bytes\n", imgsize);
+    printf("Image creation completed, total size: %d bytes\n", original_imgsize);
+    printf("Final aligned image size: %d bytes, %d sectors\n", aligned_imgsize, NBYTES2SEC(aligned_imgsize));
 }
 
 /* print an error message and exit */

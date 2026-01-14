@@ -93,7 +93,7 @@ ELF_BOOT    = $(DIR_BUILD)/bootblock
 ELF_MAIN    = $(DIR_BUILD)/main
 ELF_IMAGE   = $(DIR_BUILD)/image
 
-APPEND_SIZE = 2MB
+APPEND_SIZE = 512MB
 
 # -----------------------------------------------------------------------
 # UCAS-OS User Source Files
@@ -206,6 +206,6 @@ $(ELF_CREATEIMAGE): $(SRC_CREATEIMAGE)
 
 image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
-	dd if=/dev/zero of=$(ELF_IMAGE) bs=$(APPEND_SIZE) count=1 conv=notrunc oflag=append
+	dd if=/dev/zero of=$(ELF_IMAGE) bs=$(APPEND_SIZE) count=2 conv=notrunc oflag=append
 
 .PHONY: image

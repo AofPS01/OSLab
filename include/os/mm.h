@@ -31,7 +31,6 @@
 #include <pgtable.h>
 #include <printk.h>
 #include <type.h>
-#include <pgtable.h>
 
 #define MAP_KERNEL 1
 #define MAP_USER 2
@@ -40,7 +39,7 @@
 #define INIT_KERNEL_STACK 0xffffffc051000000 // initial kernel stack physical address
 #define FREEMEM_KERNEL 0xffffffc052000000    // kernel free memory start address
 #define MAX_FREE_PAGE 4096                   // max free page number
-#define MAX_SWAP_PAGE 256                    // max swap page number
+#define MAX_SWAP_PAGE 32                     // max swap page number, is 256 sectors = 128KB
 
 /* Rounding; only works for n = power of two */
 #define ROUND(a, n) (((((uint64_t)(a)) + (n) - 1)) & ~((n) - 1))

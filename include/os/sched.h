@@ -125,6 +125,9 @@ typedef struct pcb { // NOTE: this order must be preserved, which is defined in 
     int cursor_x;
     int cursor_y;
 
+    /* current working directory inode */
+    uint32_t cwd_ino;
+
     /* time(seconds) to wake up sleeping PCB */
     uint64_t wakeup_time;
 

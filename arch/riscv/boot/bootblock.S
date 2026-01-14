@@ -28,23 +28,35 @@ main:
 
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
 	// a0-addr, a1-size(in sectors), a2-start sector no.
-	la  a0, kernel	// load kernel address(physical address)
-	la  t1, os_size_loc
-	lh  t1, 0(t1)
-	li  a2, 1		// read from 1st sector
-	li  a7, BIOS_SDREAD
-	li  t0, 64		// max read sector num
-readstart:
-	mv  a1, t1
-	ble a1, t0, readloop
-	mv  a1, t0
+	la	s0, kernel		// [Fixed] Use s0 for dest address (callee-saved)
+	la	t0, os_size_loc
+	lh	s1, 0(t0)		// [Fixed] Use s1 for remaining sectors (callee-saved)
+	li	s2, 1			// [Fixed] Use s2 for current sector no (callee-saved)
+
 readloop:
-	jal bios_func_entry
-	add a2, a2, a1
-	slli t2, a1, 9	// sector size is 512 bytes
-	add a0, a0, t2
-	sub t1, t1, a1
-	bgtz t1, readstart
+	blez s1, readdone	// Check if done
+
+	li	t0, 64			// MAX_SECTORS
+	mv	a1, s1
+	ble	a1, t0, 1f		// if (remaining <= 64) read remaining
+	li	a1, 64			// else read 64
+1:
+	// Setup args for BIOS call (must be refreshed every time)
+	mv	a0, s0
+	mv	a2, s2
+	li	a7, BIOS_SDREAD
+	
+	mv	s3, a1			// Save count to s3 before call clobbers a1
+
+	jal	bios_func_entry
+
+	// Update pointers using saved s registers
+	slli t0, s3, 9		// bytes = count * 512
+	add	s0, s0, t0		// advance dest addr
+	add	s2, s2, s3		// advance sector no
+	sub	s1, s1, s3		// decrease remaining count
+
+	j	readloop
 readdone:
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
