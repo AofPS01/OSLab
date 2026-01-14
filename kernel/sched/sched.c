@@ -292,6 +292,7 @@ pid_t do_exec(char *name, int argc, char **argv) {
         argc--; // remove '&' from argv
     initpcb(i, name, argc, argv);
     pcb[i].mask = current_running->mask; // 继承父进程的绑核设置
+    pcb[i].cwd_ino = current_running->cwd_ino;
     return pcb[i].pid;
 }
 
