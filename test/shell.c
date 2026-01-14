@@ -207,10 +207,10 @@ void init_funcs(void) {
     shellcmds[CMKDIR]  = (shell_cmd_t)sh_mkdir;
     shellcmds[CRMDIR]  = (shell_cmd_t)sh_rmdir;
     shellcmds[CLS]     = (shell_cmd_t)sh_ls;
-    shellcmds[CTOUCH]  = NULL; // TODO: [P6-task2]
-    shellcmds[CCAT]    = NULL; // TODO: [P6-task2]
-    shellcmds[CLN]     = NULL; // TODO: [P6-task2]
-    shellcmds[CRM]     = NULL; // TODO: [P6-task2]
+    shellcmds[CTOUCH]  = (shell_cmd_t)sh_touch;
+    shellcmds[CCAT]    = (shell_cmd_t)sh_cat;
+    shellcmds[CLN]     = (shell_cmd_t)sh_ln;
+    shellcmds[CRM]     = (shell_cmd_t)sh_rm;
 }
 
 int parse_input(char *cmd_buf, int *nowterminal) {
@@ -433,4 +433,54 @@ void sh_ls(int argc, char **argv) {
     }
     if (sys_ls(".", option)) // list current directory
         printf("[ERROR] ls command failed.\n");
+}
+
+void sh_touch(int argc, char **argv) {
+    if (argc != 2) {
+        printf("Usage: touch <path>\n");
+        return;
+    }
+    // TODO [P6-task2]: Implement touch functionality
+    if (sys_touch(argv[1]) == 0) {
+        printf("[Info] file %s touched successfully.\n", argv[1]);
+    } else {
+        printf("[ERROR] Failed to touch file %s.\n", argv[1]);
+    }
+}
+
+void sh_cat(int argc, char **argv) {
+    if (argc != 2) {
+        printf("Usage: cat <path>\n");
+        return;
+    }
+    // TODO [P6-task2]: Implement cat functionality
+    if (sys_cat(argv[1])) {
+        printf("[ERROR] Failed to cat file %s.\n", argv[1]);
+    }
+}
+
+void sh_ln(int argc, char **argv) {
+    if (argc != 3) {
+        printf("Usage: ln <src_path> <dst_path>\n");
+        return;
+    }
+    // TODO [P6-task2]: Implement ln functionality
+    if (sys_ln(argv[1], argv[2]) == 0) {
+        printf("[Info] link from %s to %s created successfully.\n", argv[1], argv[2]);
+    } else {
+        printf("[ERROR] Failed to create link from %s to %s.\n", argv[1], argv[2]);
+    }
+}
+
+void sh_rm(int argc, char **argv) {
+    if (argc != 2) {
+        printf("Usage: rm <path>\n");
+        return;
+    }
+    // TODO [P6-task2]: Implement rm functionality
+    if (sys_rm(argv[1]) == 0) {
+        printf("[Info] file %s removed successfully.\n", argv[1]);
+    } else {
+        printf("[ERROR] Failed to remove file %s.\n", argv[1]);
+    }
 }

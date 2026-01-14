@@ -79,9 +79,10 @@ typedef struct dir {
 // 文件描述符结构
 typedef struct fdesc {
     // TODO [P6-task2]: Implement the data structure of file descriptor
-    struct inode *fd_inode; // pointer to the inode of the file
-    uint32_t fd_pos;        // read/write position in the file
-    uint32_t fd_flag;       // file descriptor flags
+    inode_t inode; // inode content
+    uint32_t pos;  // read/write position in the file
+    uint32_t flag; // file descriptor flags
+    int used;      // usage flag
 } fdesc_t;
 
 /* modes of do_open */

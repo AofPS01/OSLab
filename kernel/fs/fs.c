@@ -12,6 +12,7 @@ static uint8_t sd_buffer[SECTOR_SIZE];
 static superblock_t sb;
 
 static uint32_t lookup_entry(uint32_t dir_ino, const char *name);
+static uint32_t get_block_lba(inode_t *inode, uint32_t logic_blk_idx, int create, uint32_t inode_no);
 
 static void sync_inode(uint32_t ino, inode_t *inode) {
     uint8_t buf[SECTOR_SIZE];
@@ -89,13 +90,12 @@ static void free_block(uint32_t blk) { // 只改标记，不清零数据块内�
     bios_sd_write(kva2pa((uintptr_t)buf), 1, sb.block_bm_lba + blk / (SECTOR_SIZE * 8));
 }
 
-
 static void free_all_blocks(inode_t *inode) {
     int i, j, k;
     uint32_t buf[SECTOR_SIZE / sizeof(uint32_t)]; // Small stack buffer (512B)
 
-    // Helper macro to convert LBA (Sector Address) to Block Index
-    #define LBA2BLK(lba) (((lba) - sb.data_start_lba) / SEC_PER_BLK)
+// Helper macro to convert LBA (Sector Address) to Block Index
+#define LBA2BLK(lba) (((lba) - sb.data_start_lba) / SEC_PER_BLK)
 
     // 1. Free direct blocks
     for (i = 0; i < FS_DIRECT_NUM; i++) {
@@ -955,7 +955,9 @@ static void ls_print_sector(uint32_t sector, int option) {
         if (option == 1) {
             inode_t val;
             ino2inode(dentry[j].ino, &val);
-            printk("%d %d %d %s\n", val.ino, val.ilink, val.isize, dentry[j].filename);
+            printk("%d %d %d %s\n", val.ino, val.ilink,
+                   val.itype == FD_FILE ? val.isize : val.isize - val.ilink * sizeof(dentry_t),
+                   dentry[j].filename);
         } else {
             printk("%s ", dentry[j].filename);
         }
@@ -1062,42 +1064,488 @@ int do_touch(char *path) {
 
 int do_cat(char *path) {
     // TODO [P6-task2]: Implement do_cat
+    uint32_t ino = get_inode_of_path(path);
+    if (ino == 0xFFFFFFFF) {
+        printk("[ERROR] File not found\n");
+        return -1;
+    }
 
+    inode_t inode;
+    ino2inode(ino, &inode);
+
+    if (inode.itype == FD_DIRECTORY) {
+        printk("[ERROR] Is a directory\n");
+        return -1;
+    }
+
+    uint8_t buf[SECTOR_SIZE];
+    uint32_t current_offset = 0;
+    uint32_t size           = inode.isize;
+
+    // 1. Direct pointers
+    for (int i = 0; i < FS_DIRECT_NUM && current_offset < size; i++) {
+        uint32_t block_lba = inode.isectors[i];
+        if (block_lba == 0) {
+            int len = (size - current_offset) > BLOCK_SIZE ? BLOCK_SIZE : (size - current_offset);
+            for (int z = 0; z < len; z++)
+                printk("%c", '\0');
+            current_offset += len;
+            continue;
+        }
+        for (int k = 0; k < SEC_PER_BLK && current_offset < size; k++) {
+            bios_sd_read(kva2pa((uintptr_t)buf), 1, block_lba + k);
+            int len = (size - current_offset) > SECTOR_SIZE ? SECTOR_SIZE : (size - current_offset);
+            for (int b = 0; b < len; b++) {
+                printk("%c", buf[b]);
+            }
+            current_offset += len;
+        }
+    }
+
+    // 2. L1 Indirect
+    if (inode.L1indirect && current_offset < size) {
+        uint32_t indirect_buf[SECTOR_SIZE / sizeof(uint32_t)];
+        for (int i = 0; i < SEC_PER_BLK && current_offset < size; i++) {
+            bios_sd_read(kva2pa((uintptr_t)indirect_buf), 1, inode.L1indirect + i);
+            for (int j = 0; j < SECTOR_SIZE / sizeof(uint32_t) && current_offset < size; j++) {
+                uint32_t block_lba = indirect_buf[j];
+                if (block_lba == 0) {
+                    int len = (size - current_offset) > BLOCK_SIZE ? BLOCK_SIZE : (size - current_offset);
+                    for (int z = 0; z < len; z++)
+                        printk("%c", '\0');
+                    current_offset += len;
+                    continue;
+                }
+                for (int k = 0; k < SEC_PER_BLK && current_offset < size; k++) {
+                    bios_sd_read(kva2pa((uintptr_t)buf), 1, block_lba + k);
+                    int len = (size - current_offset) > SECTOR_SIZE ? SECTOR_SIZE : (size - current_offset);
+                    for (int b = 0; b < len; b++) {
+                        printk("%c", buf[b]);
+                    }
+                    current_offset += len;
+                }
+            }
+        }
+    }
+
+    // 3. L2 Indirect
+    if (inode.L2indirect && current_offset < size) {
+        uint32_t indirect_buf[SECTOR_SIZE / sizeof(uint32_t)];
+        uint32_t l1_idx_buf[SECTOR_SIZE / sizeof(uint32_t)];
+
+        for (int i = 0; i < SEC_PER_BLK && current_offset < size; i++) {
+            bios_sd_read(kva2pa((uintptr_t)indirect_buf), 1, inode.L2indirect + i);
+            for (int j = 0; j < SECTOR_SIZE / sizeof(uint32_t) && current_offset < size; j++) {
+                uint32_t l1_idx_lba = indirect_buf[j];
+                if (l1_idx_lba == 0) {
+                    // L1 table missing: 1024 blocks missing
+                    int blocks_to_skip = (SECTOR_SIZE / sizeof(uint32_t)) * SEC_PER_BLK;
+                    for (int s = 0; s < blocks_to_skip && current_offset < size; s++) {
+                        int len = (size - current_offset) > BLOCK_SIZE ? BLOCK_SIZE : (size - current_offset);
+                        for (int z = 0; z < len; z++)
+                            printk("%c", '\0');
+                        current_offset += len;
+                    }
+                    continue;
+                }
+                for (int m = 0; m < SEC_PER_BLK && current_offset < size; m++) {
+                    bios_sd_read(kva2pa((uintptr_t)l1_idx_buf), 1, l1_idx_lba + m);
+                    for (int n = 0; n < SECTOR_SIZE / sizeof(uint32_t) && current_offset < size; n++) {
+                        uint32_t block_lba = l1_idx_buf[n];
+                        if (block_lba == 0) {
+                            int len = (size - current_offset) > BLOCK_SIZE ? BLOCK_SIZE : (size - current_offset);
+                            for (int z = 0; z < len; z++)
+                                printk("%c", '\0');
+                            current_offset += len;
+                            continue;
+                        }
+                        for (int k = 0; k < SEC_PER_BLK && current_offset < size; k++) {
+                            bios_sd_read(kva2pa((uintptr_t)buf), 1, block_lba + k);
+                            int len = (size - current_offset) > SECTOR_SIZE ? SECTOR_SIZE : (size - current_offset);
+                            for (int b = 0; b < len; b++) {
+                                printk("%c", buf[b]);
+                            }
+                            current_offset += len;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    printk("\n");
     return 0; // do_cat succeeds
 }
 
 int do_open(char *path, int mode) {
     // TODO [P6-task2]: Implement do_open
+    uint32_t ino = get_inode_of_path(path);
+    if (ino == 0xFFFFFFFF) {
+        // We do not support O_CREAT implicitly here unless specified.
+        // Assuming file must exist.
+        // If mode is write and file doesn't exist, maybe create?
+        // 'touch' exists. Let's strictly follow "open a file".
+        // Use do_touch to create if needed before open.
+        return -1;
+    }
 
-    return 0; // return the id of file descriptor
+    // Find free fdesc
+    int fd = -1;
+    for (int i = 0; i < NUM_FDESCS; i++) {
+        if (fdesc_array[i].used == 0) {
+            fd = i;
+            break;
+        }
+    }
+    if (fd == -1) {
+        printk("[ERROR] No free file descriptor\n");
+        return -1;
+    }
+
+    inode_t inode;
+    ino2inode(ino, &inode);
+    if (inode.itype == FD_DIRECTORY) {
+        // Usually can open dir, but for this task likely file only
+        // read/write spec says 'buffer', 'length'.
+    }
+
+    fdesc_array[fd].inode = inode;
+    fdesc_array[fd].pos   = 0;
+    fdesc_array[fd].flag  = mode;
+    fdesc_array[fd].used  = 1;
+
+    return fd; // return the id of file descriptor
+}
+
+static uint32_t get_block_lba(inode_t *inode, uint32_t logic_blk_idx, int create, uint32_t inode_no) {
+    uint32_t lba = 0;
+    uint8_t buf[SECTOR_SIZE];
+    uint32_t *table = (uint32_t *)buf;
+
+    // Direct
+    if (logic_blk_idx < FS_DIRECT_NUM) {
+        if (inode->isectors[logic_blk_idx] == 0) {
+            if (!create)
+                return 0;
+            uint32_t blk = alloc_block();
+            if (blk == 0)
+                return 0;
+            lba                            = sb.data_start_lba + blk * SEC_PER_BLK;
+            inode->isectors[logic_blk_idx] = lba;
+            sync_inode(inode_no, inode);
+
+            // Zero out new block
+            bzero(buf, SECTOR_SIZE);
+            for (int k = 0; k < SEC_PER_BLK; k++)
+                bios_sd_write(kva2pa((uintptr_t)buf), 1, lba + k);
+        }
+        return inode->isectors[logic_blk_idx];
+    }
+
+    logic_blk_idx -= FS_DIRECT_NUM;
+
+    // L1 Indirect
+    if (logic_blk_idx < 1024) {
+        if (inode->L1indirect == 0) {
+            if (!create)
+                return 0;
+            uint32_t blk = alloc_block();
+            if (blk == 0)
+                return 0;
+            uint32_t l1_lba   = sb.data_start_lba + blk * SEC_PER_BLK;
+            inode->L1indirect = l1_lba;
+            sync_inode(inode_no, inode);
+
+            bzero(buf, SECTOR_SIZE);
+            for (int k = 0; k < SEC_PER_BLK; k++)
+                bios_sd_write(kva2pa((uintptr_t)buf), 1, l1_lba + k);
+        }
+
+        uint32_t sec_offset   = logic_blk_idx / (SECTOR_SIZE / 4);
+        uint32_t entry_offset = logic_blk_idx % (SECTOR_SIZE / 4);
+        uint32_t l1_sec_lba   = inode->L1indirect + sec_offset;
+
+        bios_sd_read(kva2pa((uintptr_t)buf), 1, l1_sec_lba);
+        if (table[entry_offset] == 0) {
+            if (!create)
+                return 0;
+            uint32_t blk = alloc_block();
+            if (blk == 0)
+                return 0;
+            lba                 = sb.data_start_lba + blk * SEC_PER_BLK;
+            table[entry_offset] = lba;
+            bios_sd_write(kva2pa((uintptr_t)buf), 1, l1_sec_lba);
+
+            uint8_t zero[SECTOR_SIZE];
+            bzero(zero, SECTOR_SIZE);
+            for (int k = 0; k < SEC_PER_BLK; k++)
+                bios_sd_write(kva2pa((uintptr_t)zero), 1, lba + k);
+        }
+        return table[entry_offset];
+    }
+
+    // L2 Indirect
+    logic_blk_idx -= 1024;
+    if (logic_blk_idx < 1024 * 1024) {
+        if (inode->L2indirect == 0) {
+            if (!create)
+                return 0;
+            uint32_t blk = alloc_block();
+            if (blk == 0)
+                return 0;
+            uint32_t l2_lba   = sb.data_start_lba + blk * SEC_PER_BLK;
+            inode->L2indirect = l2_lba;
+            sync_inode(inode_no, inode);
+
+            bzero(buf, SECTOR_SIZE);
+            for (int k = 0; k < SEC_PER_BLK; k++)
+                bios_sd_write(kva2pa((uintptr_t)buf), 1, l2_lba + k);
+        }
+
+        uint32_t l1_idx          = logic_blk_idx / 1024; // which L1 table
+        uint32_t l2_sec_offset   = l1_idx / (SECTOR_SIZE / 4);
+        uint32_t l2_entry_offset = l1_idx % (SECTOR_SIZE / 4);
+        uint32_t l2_sec_lba      = inode->L2indirect + l2_sec_offset;
+
+        bios_sd_read(kva2pa((uintptr_t)buf), 1, l2_sec_lba);
+        uint32_t l1_lba = table[l2_entry_offset];
+
+        if (l1_lba == 0) {
+            if (!create)
+                return 0;
+            uint32_t blk = alloc_block();
+            if (blk == 0)
+                return 0;
+            l1_lba                 = sb.data_start_lba + blk * SEC_PER_BLK;
+            table[l2_entry_offset] = l1_lba;
+            bios_sd_write(kva2pa((uintptr_t)buf), 1, l2_sec_lba);
+
+            uint8_t zero[SECTOR_SIZE];
+            bzero(zero, SECTOR_SIZE);
+            for (int k = 0; k < SEC_PER_BLK; k++)
+                bios_sd_write(kva2pa((uintptr_t)zero), 1, l1_lba + k);
+        }
+
+        // Now we have L1 table LBA
+        uint32_t offset_in_l1    = logic_blk_idx % 1024;
+        uint32_t l1_sec_offset   = offset_in_l1 / (SECTOR_SIZE / 4);
+        uint32_t l1_entry_offset = offset_in_l1 % (SECTOR_SIZE / 4);
+        uint32_t target_sec_addr = l1_lba + l1_sec_offset;
+
+        bios_sd_read(kva2pa((uintptr_t)buf), 1, target_sec_addr);
+        if (table[l1_entry_offset] == 0) {
+            if (!create)
+                return 0;
+            uint32_t blk = alloc_block();
+            if (blk == 0)
+                return 0;
+            lba                    = sb.data_start_lba + blk * SEC_PER_BLK;
+            table[l1_entry_offset] = lba;
+            bios_sd_write(kva2pa((uintptr_t)buf), 1, target_sec_addr);
+
+            uint8_t zero[SECTOR_SIZE];
+            bzero(zero, SECTOR_SIZE);
+            for (int k = 0; k < SEC_PER_BLK; k++)
+                bios_sd_write(kva2pa((uintptr_t)zero), 1, lba + k);
+        }
+        return table[l1_entry_offset];
+    }
+    return 0; // Too large or error
 }
 
 int do_read(int fd, char *buff, int length) {
     // TODO [P6-task2]: Implement do_read
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used)
+        return -1;
+    if (fdesc_array[fd].flag == O_WRONLY)
+        return -1;
 
-    return 0; // return the length of trully read data
+    inode_t *inode   = &fdesc_array[fd].inode;
+    uint32_t pos     = fdesc_array[fd].pos;
+    uint32_t end_pos = pos + length;
+    if (end_pos > inode->isize) {
+        end_pos = inode->isize;
+        length  = end_pos - pos;
+    }
+    if (length <= 0)
+        return 0;
+
+    int read_len = 0;
+    uint8_t buf[SECTOR_SIZE];
+
+    while (pos < end_pos) {
+        uint32_t logic_blk_idx = pos / BLOCK_SIZE;
+        uint32_t offset_in_blk = pos % BLOCK_SIZE;
+        uint32_t sector_in_blk = offset_in_blk / SECTOR_SIZE;
+        uint32_t offset_in_sec = offset_in_blk % SECTOR_SIZE;
+
+        uint32_t blk_lba = get_block_lba(inode, logic_blk_idx, 0, 0); // read mode, invalid inode no
+
+        // Calculate amount to read in this sector
+        int chunk = SECTOR_SIZE - offset_in_sec;
+        if (pos + chunk > end_pos)
+            chunk = end_pos - pos;
+
+        if (blk_lba == 0) {
+            // Sparse block
+            bzero(buff + read_len, chunk);
+        } else {
+            bios_sd_read(kva2pa((uintptr_t)buf), 1, blk_lba + sector_in_blk);
+            memcpy((uint8_t *)buff + read_len, buf + offset_in_sec, chunk);
+        }
+
+        pos += chunk;
+        read_len += chunk;
+    }
+
+    fdesc_array[fd].pos = pos;
+    return read_len; // return the length of truly read data
 }
 
 int do_write(int fd, char *buff, int length) {
     // TODO [P6-task2]: Implement do_write
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used)
+        return -1;
+    if (fdesc_array[fd].flag == O_RDONLY)
+        return -1;
 
-    return 0; // return the length of trully written data
+    inode_t *inode  = &fdesc_array[fd].inode;
+    uint32_t pos    = fdesc_array[fd].pos;
+    int written_len = 0;
+    uint8_t buf[SECTOR_SIZE];
+
+    while (length > 0) {
+        uint32_t logic_blk_idx = pos / BLOCK_SIZE;
+        uint32_t offset_in_blk = pos % BLOCK_SIZE;
+        uint32_t sector_in_blk = offset_in_blk / SECTOR_SIZE;
+        uint32_t offset_in_sec = offset_in_blk % SECTOR_SIZE;
+
+        // Ensure block exists
+        uint32_t blk_lba = get_block_lba(inode, logic_blk_idx, 1, inode->ino);
+        if (blk_lba == 0) {
+            printk("[ERROR] Disk full or alloc failed\n");
+            break;
+        }
+
+        int chunk = SECTOR_SIZE - offset_in_sec;
+        if (chunk > length)
+            chunk = length;
+
+        uint32_t target_sec = blk_lba + sector_in_blk;
+
+        // If partial sector write, read-modify-write
+        if (chunk < SECTOR_SIZE) {
+            bios_sd_read(kva2pa((uintptr_t)buf), 1, target_sec);
+        }
+
+        memcpy(buf + offset_in_sec, (uint8_t *)buff + written_len, chunk);
+        bios_sd_write(kva2pa((uintptr_t)buf), 1, target_sec);
+
+        pos += chunk;
+        written_len += chunk;
+        length -= chunk;
+    }
+
+    if (pos > inode->isize) {
+        inode->isize = pos;
+        sync_inode(inode->ino, inode);
+    }
+    fdesc_array[fd].pos = pos;
+
+    return written_len; // return the length of truly written data
 }
 
 int do_close(int fd) {
     // TODO [P6-task2]: Implement do_close
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used)
+        return -1;
+
+    // Invalidate
+    fdesc_array[fd].used = 0;
 
     return 0; // do_close succeeds
 }
 
 int do_ln(char *src_path, char *dst_path) {
     // TODO [P6-task2]: Implement do_ln
+    uint32_t src_ino = get_inode_of_path(src_path);
+    if (src_ino == 0xFFFFFFFF) {
+        printk("[ERROR] Source file not found\n");
+        return -1;
+    }
+
+    uint32_t parent_ino = 0;
+    char dst_name[MAX_FILE_NAME_LEN];
+    if (get_parent_dir(dst_path, &parent_ino, dst_name) != 0) {
+        printk("[ERROR] Destination parent directory not found\n");
+        return -1;
+    }
+
+    if (lookup_entry(parent_ino, dst_name) != 0xFFFFFFFF) {
+        printk("[ERROR] Destination file already exists\n");
+        return -1;
+    }
+
+    inode_t src_inode;
+    ino2inode(src_ino, &src_inode);
+
+    // Only allow hard link for files, not directories (to avoid cycles)
+    if (src_inode.itype == FD_DIRECTORY) {
+        printk("[ERROR] Cannot link directory\n");
+        return -1;
+    }
+
+    // Update link count
+    src_inode.ilink++;
+    sync_inode(src_ino, &src_inode);
+
+    // Add dentry to parent directory
+    add_dentry(parent_ino, src_ino, dst_name);
 
     return 0; // do_ln succeeds
 }
 
 int do_rm(char *path) {
     // TODO [P6-task2]: Implement do_rm
+    uint32_t parent_ino = 0;
+    char filename[MAX_FILE_NAME_LEN];
+
+    if (get_parent_dir(path, &parent_ino, filename) != 0) {
+        printk("[ERROR] Parent directory not found\n");
+        return -1;
+    }
+
+    uint32_t target_ino = lookup_entry(parent_ino, filename);
+    if (target_ino == 0xFFFFFFFF) {
+        printk("[ERROR] File not found\n");
+        return -1;
+    }
+
+    inode_t target_inode;
+    ino2inode(target_ino, &target_inode);
+
+    if (target_inode.itype == FD_DIRECTORY) {
+        printk("[ERROR] Cannot remove directory with rm (use rmdir)\n");
+        return -1;
+    }
+
+    // Remove dentry from parent
+    if (remove_dentry(parent_ino, filename) != 0) {
+        return -1;
+    }
+
+    // Decrease link count
+    if (target_inode.ilink > 0)
+        target_inode.ilink--;
+
+    if (target_inode.ilink == 0) {
+        // Last link: free allocated blocks and inode
+        free_all_blocks(&target_inode);
+        free_ino(target_ino);
+    } else {
+        // Just update inode info (link count)
+        sync_inode(target_ino, &target_inode);
+    }
 
     return 0; // do_rm succeeds
 }
